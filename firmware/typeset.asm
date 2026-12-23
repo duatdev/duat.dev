@@ -58,7 +58,7 @@ place:  shri r5, r2, 4          ; find which word of the page is under the pen :
 row:    addi r4, r4, 1          ; go to the next row of the letter :: the row of the letter
         lw   r7, [r4]           ; read one row of the letter from the font :: the row of ink
         bz   r7, next           ; check whether the row is empty
-        shr  r3, r7, r2         ; slide the row across to where the pen is :: the row, moved to the pen
+        shr  r3, r7, r2         ; slide the row across to where the pen is :: the row moved to the pen
         lw   r6, [r5]           ; read what is already on the page there :: what is already on the page
         or   r6, r6, r3         ; add the letter's ink to it :: the page with the letter added
         sw   r6, [r5]           ; put it back on the page

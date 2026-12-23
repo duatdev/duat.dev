@@ -29,8 +29,8 @@ let view = null;
 // ---------- the chip ----------
 const caption = cell => {
   if (!view) return;
-  const c = cell ?? -1;
-  if (c < 0) { $('caption').textContent = `Every gate in the computer. ${press} one to break it.`; return; }
+  const c = cell ?? -1; caption.cell = c;
+  if (c < 0) { $('caption').textContent = state.harm ? `The redder a gate, the more these words suffer if it breaks alone. ${caption.done ? 'Blue ones do little or nothing.' : 'Dark ones are not tried yet.'}` : `Every gate in the computer. ${press} one to break it.`; return; }
   const b = state.broken.find(f => f.cell === c);
   $('caption').textContent = `${cap(cellName(cpu, c))}, ${cellPlace(cpu, c)}. ${b ? `Stuck at ${b.value}. ${press} to repair it.` : `${press} to break it.`}`;
 };
@@ -180,7 +180,7 @@ $('break').onclick = async () => {
 };
 $('repair').onclick = () => { state.broken.forEach(f => view?.heal(f.cell)); state.broken = []; touch(); unask(); run('heal'); };
 function listBroken() {
-  const u = $('broken'), many = state.broken.length > 1; u.replaceChildren(); $('repair').disabled = !state.broken.length;
+  const u = $('broken'), many = state.broken.length > 1; u.replaceChildren(); u.classList.toggle('many', many); if (view) caption(caption.cell); $('repair').disabled = !state.broken.length;
   for (const f of state.broken) {
     const li = document.createElement('li'); li.textContent = `${cap(cellName(cpu, f.cell))}, ${cellPlace(cpu, f.cell)}, is stuck at\u00a0${f.value}.`;
     if (many) { const k = document.createElement('button'); k.type = 'button'; k.textContent = 'Repair'; k.onclick = () => mend(f.cell); li.append(' ', k); }
@@ -193,10 +193,11 @@ function sweep() {
   breaks.start({ codes, widthWords: state.words, rows: sheet.rows });
 }
 breaks.onProgress = k => {
-  $('harm-text').textContent = k < 1 ? `Show which gates matter (tried ${Math.round(k * 100)}%)` : 'Show which gates matter';
+  const done = k >= 1; if (done !== !!caption.done) { caption.done = done; caption(caption.cell); }
+  $('harm-done').textContent = k < 1 ? `${Math.floor(k * 100)}% tried` : 'all tried';
   if (state.harm) { view?.setHarm(breaks.harm()); wake(); }
 };
-$('harm').onchange = e => { state.harm = e.target.checked; view?.setHarm(state.harm ? breaks.harm() : null); wake(); };
+$('harm').onchange = e => { state.harm = e.target.checked; view?.setHarm(state.harm ? breaks.harm() : null); caption(caption.cell); wake(); };
 
 // ---------- asking why ----------
 const why = new Why($('why'), { onStep: step, onClose: () => { unask(); touch(false); wake(); } });
