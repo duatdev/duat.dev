@@ -10,22 +10,26 @@ export class Breaks {
   static good(r) { const d = Breaks.damage(r); return d >= .14 && d <= .95 && Breaks.kept(r) >= .3; }
 
   async start(page) {
-    const mine = ++this.job; this.page = page; this.results.clear();
-    const all = []; for (let c = 0; c < this.cells; c++) all.push(c * 2, c * 2 + 1);
+    // Same words, same answers: keep what is already known and only try the rest.
+    const key = `${page.widthWords} ${page.rows} ${page.codes}`, same = key === this.key;
+    if (same && this.busy) return;
+    const mine = ++this.job; this.key = key; this.busy = true; if (!same) this.results.clear();
+    const total = this.cells * 2, all = []; for (let k = 0; k < total; k++) if (!this.results.has(k)) all.push(k);
     for (let i = all.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [all[i], all[j]] = [all[j], all[i]]; }
     const size = 96;
     for (let i = 0; i < all.length; i += size) {
-      let out; try { out = await this.engine.ask('sweep', { ...page, breaks: all.slice(i, i + size).map(k => ({ cell: k >> 1, value: k & 1 })) }); } catch { return; }
+      let out; try { out = await this.engine.ask('sweep', { ...page, breaks: all.slice(i, i + size).map(k => ({ cell: k >> 1, value: k & 1 })) }); } catch { if (mine === this.job) this.busy = false; return; }
       if (mine !== this.job) return;
       for (const r of out) this.results.set(r.cell * 2 + r.value, r);
-      this.onProgress?.(this.results.size / all.length);
+      this.onProgress?.(this.results.size / total);
       // leave the processor some room between batches
       await new Promise(r => setTimeout(r, Math.min(400, out.ms * .5)));
       while (this.paused && mine === this.job) await new Promise(r => setTimeout(r, 120));
       if (mine !== this.job) return;
     }
+    this.busy = false;
   }
-  stop() { this.job++; }
+  stop() { this.job++; this.busy = false; }
   get(cell, value) { return this.results.get(cell * 2 + value); }
 
   // A break that hurts without killing the page, and unlike the last few.

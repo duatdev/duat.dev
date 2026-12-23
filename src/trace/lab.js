@@ -48,7 +48,8 @@ export class Lab {
   // breaks: [{cell, value}], fewer than this.wide of them. already: gates that are broken in all of them.
   sweep({ codes, widthWords, breaks, already = [], rows }) {
     const cells = [...new Set([...already, ...breaks].map(f => f.cell))], at = new Map(cells.map((c, j) => [c, j]));
-    const sim = new Sim(this.cpu, { simd: this.simd, lanes: this.wide, faultCells: cells });
+    const many = this.simd && breaks.length > 31; // the wide simulator only pays off for a crowd
+    const sim = new Sim(this.cpu, { simd: many, lanes: many ? this.wide : 32, faultCells: cells });
     sim.reset(buildROM({ program: this.program, font: this.font, codes, widthWords })); sim.clearFaults();
     breaks.forEach((f, l) => { for (const g of already) sim.setFault(at.get(g.cell), l + 1, g.value); sim.setFault(at.get(f.cell), l + 1, f.value); });
     sim.ignoreLanes(1); sim.wait = [0]; this.drive(sim, this.maxTicks);

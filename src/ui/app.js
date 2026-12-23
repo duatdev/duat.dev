@@ -43,7 +43,7 @@ async function chip(first) {
   try {
     const { DieView } = await import('../die/view.js'); view = new DieView($('chip'), cpu, { labels: $('labels') });
     view.onTap = c => { if (c >= 0) toggle(c); }; view.onHover = c => { caption(c); wake(); };
-    view.resize(); if (state.run) view.setBroken(state.run.faults); lit = -1; if (window.gates) window.gates.view = view;
+    view.resize(); new ResizeObserver(() => { view.resize(); wake(); }).observe($('chip').parentElement); if (state.run) view.setBroken(state.run.faults); lit = -1; if (window.gates) window.gates.view = view;
   } catch (e) { console.warn(e); $('chip').hidden = true; $('harm').parentElement.hidden = true; $('caption').textContent = 'The chip needs WebGL2, which this browser does not offer. Everything else still works.'; }
   caption(); wake();
 }
@@ -70,7 +70,7 @@ async function run(reason, extra = {}) {
     if (!again) present(r, reason, extra);
   } catch (e) { $('status').textContent = `The machine could not run: ${e.message}`; }
   running = false;
-  if (again) { const [a, b] = again; again = null; run(a, b); }
+  if (again) { const [a, b] = again; again = null; run(a, b); } else breaks.paused = false;
 }
 
 function present(r, reason, extra) {
@@ -145,7 +145,7 @@ function note(missing) { const n = $('note'); n.hidden = !missing.length; if (mi
 // ---------- breaking and repairing ----------
 async function snap(cell, value) {
   if (state.broken.length >= 6 || state.broken.some(f => f.cell === cell)) return;
-  touch(); unask(); thread.hide(); player.playing = false;
+  touch(); unask(); thread.hide(); player.playing = false; breaks.paused = true; // the visitor comes before the background work
   const before = sheet.final ? sheet.final.slice() : null;
   let reached; const front = new Promise(r => { reached = r; }), floor = new Promise(r => setTimeout(r, calm.matches ? 0 : 480));
   if (view) view.shock(cell, { onReach: () => reached() }); else reached();
@@ -153,7 +153,7 @@ async function snap(cell, value) {
   navigator.vibrate?.(18);
   $('status').textContent = ''; $('hint').textContent = ''; wake();
   if (value === undefined) value = await choose(cell);
-  state.broken = [...state.broken, { cell, value }];
+  state.broken = [...state.broken, { cell, value }]; if (caption.cell === cell) caption(cell);
   const hit = Promise.all([front, floor]).then(() => { if (!calm.matches) { const s = $('sheet').parentElement; s.classList.remove('hit'); void s.offsetWidth; s.classList.add('hit'); } });
   run('break', { cell, before, wait: hit });
 }
