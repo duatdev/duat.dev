@@ -37,18 +37,26 @@ function decidingWrite(log, addr, bit) {
 }
 
 // ---------- a pixel that is as it should be ----------
+// In a broken machine a dot can also be right by accident: the broken gate made ink where ink belongs.
 export function explainInk(lab, run, lane, x, y) {
   const rec = lane ? run.broken : run.healthy, log = run.logs[lane], bit = 15 - (x & 15), addr = PAGE + y * run.widthWords + (x >> 4);
   const steps = [], w = decidingWrite(log, addr, bit);
   let b = bit, t = w.t, k = decode(rec.ir(t)).d;
   const add = (kind, o) => { steps.push({ kind, tick: t, pc: rec.pc(t) - 1 & 0xffff, ir: rec.ir(t), ...o }); };
   add('store', { addr, value: w.v, bit, reg: k });
+  if (!(rec.reg(t, k) >> bit & 1)) { add('luck', { reg: 0 }); return { kind: 'ink', x, y, lane, steps, touched: true }; }
   const back = (k) => { const u = lastWriter(rec, t, k); if (u < 0) return null; const same = rec.reg(u + 1, k) === rec.reg(t, k); t = u; return { u, same }; };
   let mode = 'bit', touched = false;
   for (let n = 0; n < 400; n++) {
     const p = back(k); if (!p) { add('lost', {}); break; }
     if (!p.same) touched = true;
     const i = decode(rec.ir(t)), A = rec.reg(t, i.s), B = rec.reg(t, i.t);
+    if (mode === 'bit') { // was this ink really carried here, or did the broken gate make it out of nothing?
+      const m = i.op === 'alu' ? B & 15 : i.t, at = i.fn === 'shr' ? b + m : i.fn === 'shl' ? b - m : b;
+      const given = i.op === 'lw' ? rec.md(t) >> b & 1 : (i.op === 'alu' && i.fn === 'or') ? (A | B) >> b & 1 : at >= 0 && at < 16 ? A >> at & 1 : 0;
+      if (!(rec.reg(t + 1, k) >> b & 1)) { while (!(rec.reg(t + 1, k) >> b & 1)) t++; add('luck', { reg: k }); break; }
+      if (!given) { add('luck', { reg: k }); break; }
+    }
     if (mode === 'bit') {
       if (i.op === 'alu' && i.fn === 'or') { const old = B >> b & 1 ? A : B; add('combine', { bit: b, ink: B >> b & 1 ? B : A, old, value: A | B }); k = B >> b & 1 ? i.t : i.s; }
       else if (i.op === 'alu' && i.fn === 'shr') { const m = B & 15; add('slide', { bit: b, by: m, before: A, after: rec.reg(t + 1, i.d) }); b += m; k = i.s; }
@@ -186,7 +194,7 @@ export function strikeDetail(cpu, run, pair, s, cells) {
     const p = pathThrough(cpu, good.v, bad.v, cpu.cells[c].o, h.net);
     if (p && (!h.path || p.length < h.path.length - 1)) h.path = [c, ...p];
   }
-  return { tick: s, phase: rec.phase(s), pc: rec.phase(s) ? rec.pc(s) - 1 & 0xffff : rec.pc(s), ir: rec.ir(s), cells, hit,
+  return { tick: s, phase: rec.phase(s), pc: rec.phase(s) ? rec.pc(s) - 1 & 0xffff : rec.pc(s), ir: rec.ir(s), cells, hit, values: bad.v, differs: good.v.map((v, i) => v ^ bad.v[i]),
     adrShould: good.adr, adrGot: bad.adr, mdShould: good.md, mdGot: bad.md };
 }
 

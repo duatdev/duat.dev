@@ -2,10 +2,14 @@
 import { Sim, buildROM, PAGE } from '../sim/engine.js';
 import { Recording } from '../sim/record.js';
 import { explainInk, explainDifference } from './why.js';
+import { lightSteps } from './light.js';
+
+// Some older browsers can only do 32 machines at a time instead of 128. Same answers, more slowly.
+export const hasSimd = () => WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
 
 export class Lab {
-  constructor({ cpu, program, font, maxTicks = 420000 }) {
-    Object.assign(this, { cpu, program, font, maxTicks });
+  constructor({ cpu, program, font, maxTicks = 420000, simd = hasSimd() }) {
+    Object.assign(this, { cpu, program, font, maxTicks, simd, wide: simd ? 128 : 32 });
     this.sims = new Map();
   }
   sim(key, make) { // keep the last few generated machines
@@ -39,6 +43,25 @@ export class Lab {
     return r;
   }
 
+  // Break one gate per machine, many machines at once, and measure what each does to the page.
+  // breaks: [{cell, value}], fewer than this.wide of them. already: gates that are broken in all of them.
+  sweep({ codes, widthWords, breaks, already = [], rows }) {
+    const cells = [...new Set([...already, ...breaks].map(f => f.cell))], at = new Map(cells.map((c, j) => [c, j]));
+    const sim = new Sim(this.cpu, { simd: this.simd, lanes: this.wide, faultCells: cells });
+    sim.reset(buildROM({ program: this.program, font: this.font, codes, widthWords })); sim.clearFaults();
+    breaks.forEach((f, l) => { for (const g of already) sim.setFault(at.get(g.cell), l + 1, g.value); sim.setFault(at.get(f.cell), l + 1, f.value); });
+    sim.ignoreLanes(1); sim.wait = [0]; this.drive(sim, this.maxTicks);
+    const healthyTicks = sim.tick; sim.ignoreLanes(breaks.length + 1); sim.wait = [...Array(breaks.length + 1).keys()];
+    this.drive(sim, Math.min(this.maxTicks, Math.ceil(healthyTicks * 1.6) + 1500));
+    const words = rows * widthWords, good = sim.page(0, words).slice();
+    let ink = 0; for (const w of good) ink += bits(w);
+    return breaks.map((f, l) => {
+      const p = sim.page(l + 1, words); let missing = 0, extra = 0;
+      for (let i = 0; i < words; i++) if (p[i] !== good[i]) { missing += bits(good[i] & ~p[i]); extra += bits(p[i] & ~good[i]); }
+      return { cell: f.cell, value: f.value, ink, missing, extra, finished: !!sim.stopped(l + 1) };
+    });
+  }
+
   // Finds the strike that ruined a pixel, by experiment: run many copies of the damaged machine, repair each
   // one at a different moment, and see which copies still get the pixel wrong. The answer is the last strike
   // for which "repaired just before" comes out right and "repaired just after" comes out wrong.
@@ -46,11 +69,11 @@ export class Lab {
   // trapped and never got that far. If only the late repairs save it, the machine lost it once and then started over.
   // upTo: only look at strikes before this one, already known to leave the pixel wrong.
   decisive(run, x, y, upTo = 0) {
-    const { cpu } = this, { rom, widthWords, faults } = run, wide = 128;
+    const { cpu } = this, { rom, widthWords, faults } = run, wide = this.wide;
     const ticks = []; for (let t = 0; t < run.ticks; t++) if (run.broken.strike(t)) ticks.push(t);
     if (!ticks.length) return null;
     const ids = faults.map(f => f.cell);
-    const sim = this.sim(`heal:${ids.join()}`, () => new Sim(cpu, { simd: true, faultCells: ids }));
+    const sim = this.sim(`heal:${ids.join()}`, () => new Sim(cpu, { simd: this.simd, lanes: this.wide, faultCells: ids }));
     const addr = y * widthWords + (x >> 4), bit = 15 - (x & 15), want = this.pixel(run, 0, x, y);
     // Repaired machines need time to finish. One that is lost may have to walk through all of memory (two ticks
     // for each of 65,536 addresses) before it finds the program again, so be patient with any that are still going.
@@ -86,8 +109,8 @@ export class Lab {
   // Not every strike matters to a trapped machine. Repair one copy after each of the last strikes and note when
   // each copy finishes: where the finishing time jumps, that strike changed the machine's path. Latest first.
   turning(run, d) {
-    const n = Math.min(127, d.ticks.length), from = d.ticks.length - n, ids = run.faults.map(f => f.cell), at = new Array(n + 1).fill(Infinity);
-    const sim = this.sim(`heal:${ids.join()}`, () => new Sim(this.cpu, { simd: true, faultCells: ids }));
+    const n = Math.min(this.wide - 1, d.ticks.length), from = d.ticks.length - n, ids = run.faults.map(f => f.cell), at = new Array(n + 1).fill(Infinity);
+    const sim = this.sim(`heal:${ids.join()}`, () => new Sim(this.cpu, { simd: this.simd, lanes: this.wide, faultCells: ids }));
     const lanes = this.heal(sim, run.rom, run.faults, [d.ticks[from], ...d.ticks.slice(from).map(t => t + 1)], 0);
     while (sim.tick < d.end && !this.done(sim)) { sim.run(2); for (const l of lanes) if (at[l] === Infinity && sim.stopped(l)) at[l] = sim.tick; }
     return lanes.slice(1).filter(l => at[l] !== at[l - 1]).map(l => from + l - 1).reverse().slice(0, 4);
@@ -113,7 +136,8 @@ export class Lab {
 
   pixel(run, lane, x, y) { return pageOf(run.logs[lane], run.widthWords, y * run.widthWords + (x >> 4)) >> (15 - (x & 15)) & 1; }
 
-  why(x, y, run = this.last) {
+  why(x, y, run = this.last) { return lightSteps(this, run, this.trace(x, y, run)); }
+  trace(x, y, run) {
     const h = this.pixel(run, 0, x, y), b = run.broken ? this.pixel(run, 1, x, y) : h;
     if (h === b) return b ? explainInk(this, run, run.broken ? 1 : 0, x, y) : { kind: 'blank', x, y, steps: [] };
     const d = this.decisive(run, x, y), ruined = d => explainDifference(this, run, d, this.pair(run, d), x, y);
@@ -158,3 +182,5 @@ export function pageOf(log, widthWords, addr) {
   for (let i = log.length - 2; i >= 0; i -= 2) if (log[i + 1] >>> 16 === a) return log[i + 1] & 0xffff;
   return 0;
 }
+
+function bits(w) { w -= w >> 1 & 0x5555; w = (w & 0x3333) + (w >> 2 & 0x3333); w = w + (w >> 4) & 0x0f0f; return w + (w >> 8) & 31; }

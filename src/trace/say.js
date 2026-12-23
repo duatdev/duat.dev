@@ -1,16 +1,17 @@
 // Turns an answer from why.js into plain sentences. Every number quoted here comes from the recording.
 import { PAGE, FONT, TEXT } from '../sim/engine.js';
 import { decode } from './why.js';
+import { cellName, cellPlace } from './names.js';
+import { charOf } from '../font/glyphs.js';
 import { disassemble } from '../asm/assembler.js';
 
 const fmt = n => n.toLocaleString('en-US');
 const signed = v => v > 32767 ? v - 65536 : v;
-export const nameOf = c => c === 10 ? 'a new line' : c === 32 ? 'a space' : c === 0 ? 'the end of the text' : c > 32 && c < 256 && c !== 127 ? `“${String.fromCharCode(c)}”` : `code ${fmt(c)}, which is not a letter`;
+export const nameOf = c => c === 10 ? 'a new line' : c === 32 ? 'a space' : c === 0 ? 'the end of the text' : c > 32 && c < 256 && c !== 127 ? `“${charOf(c)}”` : `code ${fmt(c)}, which is not a letter`;
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
-const PARTS = { read: 'the register reader', operand: 'the input selector', adder: 'the adder', logic: 'the logic unit', shift: 'the shifter', result: 'the result selector', regs: 'the registers', pc: 'the instruction counter', ir: 'the instruction holder', decode: 'the control unit', branch: 'the branch decider', address: 'the address wires' };
-export function cellName(cpu, id) { const c = cpu.cells[id]; return `${c.type === 'ff' ? 'flip-flop' : 'gate'} ${id}`; }
-export function cellPlace(cpu, id) { const c = cpu.cells[id]; return `${PARTS[c.block]}${c.bit >= 0 ? `, bit ${c.bit}` : ''}`; }
+
+const isInk = what => /ink|spills|moved to the pen|on the page|letter added/.test(what) && !/^the place/.test(what);
 
 export class Teller {
   constructor({ cpu, program }) { this.cpu = cpu; this.program = program; }
@@ -26,7 +27,6 @@ export class Teller {
     if (what === 'the row of the letter' && v >= FONT && v < FONT + 4096) return `row ${v & 15} of ${nameOf(v - FONT >> 4)}`;
     if (/place on the page|line being written/.test(what)) { const i = (v & 0x7fff) - PAGE; return i >= 0 ? // memory ignores the top address bit
       `row ${fmt(i / run.widthWords | 0)}, column ${i % run.widthWords * 16}${i / run.widthWords > 400 ? ", far below the page" : ""}` : `address ${fmt(v)}, off the page`; }
-    if (/ink|spills|moved to the pen|on the page|letter added/.test(what)) return v ? v.toString(2).padStart(16, '0').replace(/0/g, '·').replace(/1/g, '█') : 'no ink';
     return fmt(signed(v));
   }
 
@@ -35,6 +35,9 @@ export class Teller {
   ink(e, run) {
     const out = [], S = k => e.steps.find(s => s.kind === k), font = S('font'), text = S('text'), store = S('store'), slide = S('slide'), spill = S('spill');
     const last = e.steps.at(-1);
+    if (last.kind === 'luck') return { title: 'This dot is right, but only by luck.', steps: [
+      { say: `At tick ${fmt(last.tick)}, the damage put this ink here. It did not come from any letter.`, at: last },
+      { say: `Ink happens to belong in this place, so the dot looks right. It was stored at tick ${fmt(store.tick)}.`, at: store, bits: store.value }] };
     if (text) out.push({ say: `You typed ${nameOf(text.ch)}. It is character ${text.index + 1} of your text.`, at: text });
     if (font) out.push({ say: `${text && font.ch === text.ch ? 'The machine looked up its picture' : `The machine looked up the picture of ${nameOf(font.ch)}`} and read row ${font.row + 1}. The ${nth(font.col + 1)} dot of that row is ink.`, at: font, bits: font.bits });
     if (slide && !spill) out.push({ say: slide.by ? `It slid the row ${plural(slide.by, 'dot')} to the right, to where the pen was.` : 'The pen was already lined up, so the row did not need to move.', at: slide, bits: slide.after });
@@ -47,7 +50,7 @@ export class Teller {
   // the wire the broken gate changed, and what that did
   strike(e, run) {
     const s = e.strike, cells = s.cells, many = cells.length > 1, v = run.faults.find(f => f.cell === cells[0]).value;
-    const who = many ? `${cells.map(c => cap(cellName(this.cpu, c))).join(' and ')} are broken` : `${cap(cellName(this.cpu, cells[0]))}, in ${cellPlace(this.cpu, cells[0])}, is stuck at ${v}`;
+    const who = many ? `${cells.map(c => cap(cellName(this.cpu, c))).join(' and ')} are broken` : `${cap(cellName(this.cpu, cells[0]))}, ${cellPlace(this.cpu, cells[0])}, is stuck at ${v}`;
     const ffs = s.hit.filter(h => h.kind === 'ff'), reg = [...new Set(ffs.map(h => /^r\d/.exec(h.name)?.[0]).filter(Boolean))];
     const at = `At tick ${fmt(s.tick)}`, path = s.hit.filter(h => h.path).sort((a, b) => a.path.length - b.path.length)[0], ln = this.line(s.pc);
     const wrongAdr = s.adrShould !== s.adrGot;
@@ -78,9 +81,10 @@ export class Teller {
       if (st.addrShould !== st.addrGot) return { say: `So the ink was stored in the wrong place: ${st.addrGot === null ? 'somewhere that is not the page' : this.value('the place on the page', st.addrGot, run)}, instead of ${st.addrShould === null ? 'somewhere else' : this.value('the place on the page', st.addrShould, run)}.${times}`, at: st };
       return { say: `${page(st.addrShould) ? 'It stored that on the page' : 'It put that aside for later'}.${times}`, at: st, bits: [st.should, st.got] };
     }
+    if (isInk(what)) return { say: st.got ? st.should ? `${cap(what)} came out wrong.${times}` : `${cap(what)} should have been empty, but it had ink in it.${times}` : `${cap(what)} should have had ink in it, but it came out empty.${times}`, at: st, bits: [st.should, st.got] };
     const a = v(st.should), b = v(st.got);
     if (st.otherTick < 0 || a === b) return { say: `${cap(what)} came out wrong.${times}`, at: st };
-    return { say: `${cap(what)} should have been ${a}, but it was ${b}.${times}`, at: st, bits: /█/.test(a + b) ? [st.should, st.got] : undefined };
+    return { say: `${cap(what)} should have been ${a}, but it was ${b}.${times}`, at: st };
   }
 
   damage(e, run) {

@@ -35,7 +35,7 @@ if (part === 0) for (let y = 0; y < H; y++) for (let x = 0; x < W * 16; x++) {
 }
 
 let seed = 77 + part * 1000 + +(process.argv[5] ?? 0); const rnd = n => { seed = Math.imul(seed ^ seed >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((seed ^ seed >>> 12) >>> 0) % n; };
-let machines = 0, extra = 0, missing = 0, trapped = 0, doubles = 0, late = 0, broken = 0, right = 0; const fails = [], lens = [], ms = [], bad = [], tried = new Set();
+const odd = {}; let machines = 0, extra = 0, missing = 0, trapped = 0, doubles = 0, late = 0, luck = 0, broken = 0, right = 0; const fails = [], lens = [], ms = [], bad = [], tried = new Set();
 while (machines < want) {
   const cell = rnd(cpu.G + cpu.F), value = rnd(2); if (tried.has(cell * 2 + value)) continue; tried.add(cell * 2 + value);
   const faults = [{ cell, value }]; if (machines % 5 === 4) { faults.push({ cell: rnd(cpu.G + cpu.F), value: rnd(2) }); if (faults[1].cell === cell) continue; }
@@ -70,10 +70,15 @@ while (machines < want) {
     }
     lens.push(e.short.length);
   } catch (err) { fails.push(err.code === 'ERR_ASSERTION' ? err.message : err.stack); }
-  const both = []; for (let y = 0; y < H && both.length < 1; y++) for (let x = 0; x < W * 16; x++) if (lab.pixel(run, 0, x, y) & lab.pixel(run, 1, x, y)) { both.push([x, y]); break; }
-  for (const [x, y] of both) { const e = lab.why(x, y); if (e.steps.at(-1).kind === 'text') right++; }
+  // dots that came out right in a broken machine: carried from a letter, or made by the damage on a tick when it struck
+  const both = []; for (let y = 0; y < H; y++) for (let x = 0; x < W * 16; x++) if (lab.pixel(run, 0, x, y) & lab.pixel(run, 1, x, y)) both.push([x, y]);
+  for (let k = 0; k < 3 && both.length; k++) try {
+    const [x, y] = both[rnd(both.length)], e = lab.why(x, y), z = e.steps.at(-1); right++;
+    if (z.kind === 'luck') { luck++; assert.ok(run.broken.strike(z.tick) || run.broken.strike(z.tick - 1), `${JSON.stringify(faults)} right pixel ${x},${y}: luck without a strike at ${z.tick}`); }
+    else if (z.kind !== 'text') odd[z.kind] = (odd[z.kind] || 0) + 1;
+  } catch (err) { fails.push(err.code === 'ERR_ASSERTION' ? err.message : err.stack); }
 }
 lens.sort((a, b) => a - b); ms.sort((a, b) => a - b); const q = (a, p) => a[Math.min(a.length - 1, a.length * p | 0)];
-console.log(`why ${part}: ${part === 0 ? `${inked} healthy pixels all trace to the right letter; ` : ''}${machines} broken machines, ${doubles} of them with two broken gates; ${extra} extra + ${missing} missing pixels + ${trapped} in trapped machines; ${late} whose repaired copy never finished; ${broken} chains incomplete; steps median ${q(lens, .5)}, 90% ${q(lens, .9)}, max ${lens.at(-1)}; time median ${q(ms, .5).toFixed(0)} ms, max ${ms.at(-1).toFixed(0)} ms`);
+console.log(`why ${part}: ${part === 0 ? `${inked} healthy pixels all trace to the right letter; ` : ''}${machines} broken machines, ${doubles} of them with two broken gates; ${extra} extra + ${missing} missing pixels + ${trapped} in trapped machines; ${right} right pixels, ${luck} of them by luck${Object.keys(odd).length ? `, ${JSON.stringify(odd)}` : ''}; ${late} whose repaired copy never finished; ${broken} chains incomplete; steps median ${q(lens, .5)}, 90% ${q(lens, .9)}, max ${lens.at(-1)}; time median ${q(ms, .5).toFixed(0)} ms, max ${ms.at(-1).toFixed(0)} ms`);
 if (bad.length) console.log('incomplete:', JSON.stringify(bad.slice(0, 12)));
 if (fails.length) { console.log(`${fails.length} false answers:\n` + fails.slice(0, 10).join('\n')); process.exitCode = 1; }
