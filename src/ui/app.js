@@ -140,7 +140,7 @@ function say() {
   else if (!m.extra && !m.missing) s.textContent = `${r.faults.length === 1 ? 'That gate makes' : 'Those gates make'} no difference to these words.`;
   else s.textContent = `${fmt(m.right)} of ${fmt(m.all)} dots are right${m.extra ? `, ${fmt(m.extra)} are stray` : ''}.${r.finished ? '' : ' It never finished, so we stopped it.'}`;
 }
-function note(missing) { const n = $('note'); n.hidden = !missing.length; if (missing.length) n.textContent = `The machine has no letter for ${missing.slice(0, 5).join(' ')}${missing.length > 5 ? ' and others' : ''}, so it draws an empty box.`; }
+function note(missing) { const n = $('note'); n.hidden = !missing.length; if (missing.length) n.textContent = `The machine has no letter for ${missing.slice(0, 5).map(m => [...m].slice(0, 8).join('')).join(' ')}${missing.length > 5 ? ' and others' : ''}, so it draws an empty box.`; }
 
 // ---------- breaking and repairing ----------
 async function snap(cell, value) {

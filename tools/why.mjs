@@ -5,10 +5,10 @@ import { assemble } from '../src/asm/assembler.js';
 import { FONT, TEXT, PAGE } from '../src/sim/engine.js';
 import { Lab } from '../src/trace/lab.js';
 import { Teller } from '../src/trace/say.js';
-import { buildFont } from '../src/font/glyphs.js';
+import { buildFont, encode } from '../src/font/glyphs.js';
 const cpu = buildCPU(), program = assemble(fs.readFileSync(new URL('../firmware/typeset.asm', import.meta.url), 'utf8'), { FONT, TEXT, PAGE });
 const [text, W, cell, value, px, py] = process.argv.slice(2), lab = new Lab({ cpu, program, font: buildFont(), maxTicks: 240000 }), teller = new Teller({ cpu, program });
-const run = lab.run({ codes: [...text].map(c => c.charCodeAt(0)), widthWords: +W, faults: cell === '-' ? [] : [{ cell: +cell, value: +value }] });
+const run = lab.run({ codes: encode(text).codes, widthWords: +W, faults: cell === '-' ? [] : [{ cell: +cell, value: +value }] });
 const words = +W, last = run.faults.length ? 1 : 0, wrong = [];
 let rows = 0; for (let y = 0; y < 128; y++) for (let x = 0; x < words * 16; x++) { const h = lab.pixel(run, 0, x, y), b = lab.pixel(run, last, x, y); if (h | b) rows = y + 1; if (h !== b) wrong.push([x, y, b]); }
 const show = lane => { for (let y = 0; y < rows; y += 2) { let s = ''; for (let x = 0; x < words * 16; x++) { const g = yy => lab.pixel(run, lane, x, yy); s += ' ▀▄█'[g(y) | g(y + 1) << 1]; } console.log('  ' + s.trimEnd()); } };

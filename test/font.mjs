@@ -27,7 +27,7 @@ for (const c of encode('bdfhkl').codes) check(top(c) === 2 && bottom(c) === 11, 
 check(new Set(encode('0123456789').codes.map(width)).size === 1, 'the figures have different widths');
 // Letters people mix up must differ by a good few dots, wherever one is slid over the other.
 const apart = (a, b) => { let best = 999; for (let s = -4; s <= 4; s++) { let n = 0; rows(a).forEach((r, y) => { let d = r << 8 ^ rows(b)[y] << 8 + s; while (d) { n++; d &= d - 1; } }); best = Math.min(best, n); } return best; };
-for (const set of ['Il1|!i', 'O0QDo', 'ce', 'uvy', 'B8', 'S5', 'Z2z', 'hnb', '-–—']) { const s = encode(set).codes; s.forEach((a, i) => s.slice(i + 1).forEach(b => check(apart(a, b) >= 3, `${name(a)} and ${name(b)} differ by only ${apart(a, b)} dots`))); }
+for (const set of ['Il1|!i', 'O0QDo', 'ce', 'uvy', 'B8', 'S5', 'Z2z', 'hnb', '-–—', 'ceo', '3689', 'gq9', 'ij']) { const s = encode(set).codes; s.forEach((a, i) => s.slice(i + 1).forEach(b => check(apart(a, b) >= 3, `${name(a)} and ${name(b)} differ by only ${apart(a, b)} dots`))); }
 
 const all = printable.map(charOf).join(''), back = encode(all);
 check(back.codes.join() === printable.join() && !back.missing.length, 'some characters do not survive the round trip');
@@ -39,6 +39,17 @@ same('\u2011\u22125\u2032\u2033', [45, 150, 53, 39, 34]);
 same('ﬁ Ａ', [102, 105, 32, 65]);
 same('łął x⁴', [127, 127, 127, 32, 120, 127], ['ł', 'ą', '⁴']);
 same('👩‍🚀🐍⛵️', [127, 143, 157], ['👩‍🚀']);
+same('a\vb\fc\u2028d', [97, 10, 98, 10, 99, 10, 100]); // line breaks from word processors
+same('\u2067abc\u2069\u202e\u061c d\u034f\u0091', [97, 98, 99, 32, 100]); // marks nobody can see leave no box
+same('שלום ok', [127, 127, 127, 127, 32, 111, 107], [...'שלום']);
+same('\ud83d!\udc0d', [127, 33, 127], ['\ud83d', '\udc0d']);
+for (const nothing of [undefined, null, '']) same(nothing, []);
+same(2640, [50, 54, 52, 48]);
+// Whatever is typed or pasted, the machine only ever gets a new line, a space or a character it can draw.
+const safe = (text, what) => { try { const { codes } = encode(text); check(codes.every(c => c === 10 || c >= 32 && c < 256), `${what} gave a code the machine cannot draw`); return codes.length; } catch (e) { check(false, `${what} stopped encode: ${e.message}`); } };
+for (let c = 0; c < 0x110000; c += c < 0x3000 ? 1 : 37) safe('a' + String.fromCodePoint(c) + 'b', 'U+' + c.toString(16));
+check(safe('🐍\u200d'.repeat(200000), 'a long joined emoji') === 200000, 'joined emoji were lost');
+check(safe('a' + '\u0301'.repeat(200000), 'a letter with endless accents') === 1, 'a letter with endless accents is not one box');
 for (let c = 0; c < 256; c++) check(typeof charOf(c) === 'string', `charOf(${c})`);
 
 const english = 'This page is drawn by a computer made of 2,640 gates. Type over it. Then break a gate, and ask why. All human beings are born free and equal in dignity and rights. They are endowed with reason and conscience and should act towards one another in a spirit of brotherhood.';
