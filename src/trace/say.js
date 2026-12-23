@@ -25,7 +25,7 @@ export class Teller {
     if (/letter's place in the font/.test(what) && v >= FONT && v < FONT + 4096) return `the picture of ${nameOf(v - FONT >> 4)}`;
     if (what === 'the row of the letter' && v >= FONT && v < FONT + 4096) return `row ${v & 15} of ${nameOf(v - FONT >> 4)}`;
     if (/place on the page|line being written/.test(what)) { const i = (v & 0x7fff) - PAGE; return i >= 0 ? // memory ignores the top address bit
-      `row ${fmt(i / run.widthWords | 0)}, column ${i % run.widthWords * 16}` : `address ${fmt(v)}, off the page`; }
+      `row ${fmt(i / run.widthWords | 0)}, column ${i % run.widthWords * 16}${i / run.widthWords > 400 ? ", far below the page" : ""}` : `address ${fmt(v)}, off the page`; }
     if (/ink|spills|moved to the pen|on the page|letter added/.test(what)) return v ? v.toString(2).padStart(16, '0').replace(/0/g, '·').replace(/1/g, '█') : 'no ink';
     return fmt(signed(v));
   }

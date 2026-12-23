@@ -89,8 +89,8 @@ export class Lab {
     const n = Math.min(127, d.ticks.length), from = d.ticks.length - n, ids = run.faults.map(f => f.cell), at = new Array(n + 1).fill(Infinity);
     const sim = this.sim(`heal:${ids.join()}`, () => new Sim(this.cpu, { simd: true, faultCells: ids }));
     const lanes = this.heal(sim, run.rom, run.faults, [d.ticks[from], ...d.ticks.slice(from).map(t => t + 1)], 0);
-    while (sim.tick < d.end && !this.done(sim)) { sim.run(8); for (const l of lanes) if (at[l] === Infinity && sim.stopped(l)) at[l] = sim.tick; }
-    return lanes.slice(1).filter(l => Math.abs(at[l] - at[l - 1]) > 8).map(l => from + l - 1).reverse().slice(0, 4);
+    while (sim.tick < d.end && !this.done(sim)) { sim.run(2); for (const l of lanes) if (at[l] === Infinity && sim.stopped(l)) at[l] = sim.tick; }
+    return lanes.slice(1).filter(l => at[l] !== at[l - 1]).map(l => from + l - 1).reverse().slice(0, 4);
   }
   // Run one machine per heal time. Machine k has its broken gates until heal[k], then works perfectly.
   heal(sim, rom, faults, heal, end) {

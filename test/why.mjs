@@ -57,7 +57,9 @@ while (machines < want) {
     // the gate reached what it corrupted, through wires that really differ
     assert.ok(e.strike.hit.length, `${id}: strike hit nothing`); assert.ok(e.strike.hit.some(h => h.path), `${id}: no gate path`);
     if (!e.complete) { broken++; bad.push([JSON.stringify(faults), x, y, e.kind, e.steps.length]); }
-    else {
+    else if (e.loop?.frozen) { // nothing moves: every tick from here on leaves the damaged machine exactly as it was
+      const r = run.broken, z = run.ticks - 1; for (let w = 0; w < 4; w++) assert.equal(r.at(z, w), r.at(z - 1, w), `${id}: not frozen`); assert.equal(r.writing(z), 0, `${id}: frozen but writing`);
+    } else {
       const { right: { rec: P }, wrong: { rec: Q } } = e.pair, s = e.strike.tick, first = e.steps[0];
       if (e.viaStrike?.reg) { // the first step reads a register the strike changed
         assert.notEqual(P.reg(s + 1, e.viaStrike.reg), Q.reg(s + 1, e.viaStrike.reg), `${id}: register was not corrupted`);
