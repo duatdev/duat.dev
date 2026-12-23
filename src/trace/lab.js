@@ -51,7 +51,9 @@ export class Lab {
     const ids = faults.map(f => f.cell);
     const sim = this.sim(`heal:${ids.join()}`, () => new Sim(cpu, { simd: true, faultCells: ids }));
     const addr = y * widthWords + (x >> 4), bit = 15 - (x & 15), want = this.pixel(run, 0, x, y);
-    const end = run.ticks + run.healthyTicks + 500;    // repaired machines need time to finish
+    // Repaired machines need time to finish. One that is lost may have to walk through all of memory (two ticks
+    // for each of 65,536 addresses) before it finds the program again, so be patient with any that are still going.
+    const end = Math.min(this.maxTicks, run.ticks + 2 * run.healthyTicks + 132000);
     const see = l => sim.page(l, addr + 1)[addr] >> bit & 1;
     let lo = 0, hi = ticks.length, runs = 0, first = true, again = false;   // after lo strikes: right. After hi strikes: wrong.
     while (first || hi - lo > 1) {

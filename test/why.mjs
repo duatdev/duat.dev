@@ -11,7 +11,7 @@ import { testFont } from './font5x7.mjs';
 
 const part = +(process.argv[2] ?? 0), parts = +(process.argv[3] ?? 1), want = +(process.argv[4] ?? 60);
 const cpu = buildCPU(), program = assemble(fs.readFileSync(new URL('../firmware/typeset.asm', import.meta.url), 'utf8'), { FONT, TEXT, PAGE });
-const font = testFont(), lab = new Lab({ cpu, program, font, maxTicks: 120000 });
+const font = testFont(), lab = new Lab({ cpu, program, font, maxTicks: 240000 });
 const [text, W] = [
   ['Break one gate, and read what it writes next.', 12],
   ['Knives cut both ways.\n\nSo do wires, it turns out, and quietly.', 14],
@@ -35,7 +35,7 @@ if (part === 0) for (let y = 0; y < H; y++) for (let x = 0; x < W * 16; x++) {
 }
 
 let seed = 77 + part * 1000 + +(process.argv[5] ?? 0); const rnd = n => { seed = Math.imul(seed ^ seed >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((seed ^ seed >>> 12) >>> 0) % n; };
-let machines = 0, extra = 0, missing = 0, trapped = 0, doubles = 0, broken = 0, right = 0; const fails = [], lens = [], ms = [], bad = [], tried = new Set();
+let machines = 0, extra = 0, missing = 0, trapped = 0, doubles = 0, late = 0, broken = 0, right = 0; const fails = [], lens = [], ms = [], bad = [], tried = new Set();
 while (machines < want) {
   const cell = rnd(cpu.G + cpu.F), value = rnd(2); if (tried.has(cell * 2 + value)) continue; tried.add(cell * 2 + value);
   const faults = [{ cell, value }]; if (machines % 5 === 4) { faults.push({ cell: rnd(cpu.G + cpu.F), value: rnd(2) }); if (faults[1].cell === cell) continue; }
@@ -50,7 +50,7 @@ while (machines < want) {
     const at = ({ log: l }) => { for (let i = l.length - 2; i >= 0; i -= 2) if (l[i + 1] >>> 16 === PAGE + y * W + (x >> 4)) return l[i + 1] >> (15 - (x & 15)) & 1; return 0; };
     if (e.kind === 'trapped') { trapped++; assert.equal(at(e.pair.right), 1 - kind, `${id}: repaired late, comes out right`); assert.equal(at(e.pair.wrong), 1 - kind, id); }
     else {
-      kind ? extra++ : missing++;
+      kind ? extra++ : missing++; if (e.pair.wrong.rec.stopped(e.pair.ticks - 1) === 0) late++;
       // the experiment repeated: the two machines are identical up to the strike, and only the later repair spoils the pixel
       assert.equal(at(e.pair.right), 1 - kind, `${id}: repaired just before`); assert.equal(at(e.pair.wrong), kind, `${id}: repaired just after`);
     }
@@ -72,6 +72,6 @@ while (machines < want) {
   for (const [x, y] of both) { const e = lab.why(x, y); if (e.steps.at(-1).kind === 'text') right++; }
 }
 lens.sort((a, b) => a - b); ms.sort((a, b) => a - b); const q = (a, p) => a[Math.min(a.length - 1, a.length * p | 0)];
-console.log(`why ${part}: ${part === 0 ? `${inked} healthy pixels all trace to the right letter; ` : ''}${machines} broken machines, ${doubles} of them with two broken gates; ${extra} extra + ${missing} missing pixels + ${trapped} in trapped machines; ${broken} chains incomplete; steps median ${q(lens, .5)}, 90% ${q(lens, .9)}, max ${lens.at(-1)}; time median ${q(ms, .5).toFixed(0)} ms, max ${ms.at(-1).toFixed(0)} ms`);
+console.log(`why ${part}: ${part === 0 ? `${inked} healthy pixels all trace to the right letter; ` : ''}${machines} broken machines, ${doubles} of them with two broken gates; ${extra} extra + ${missing} missing pixels + ${trapped} in trapped machines; ${late} whose repaired copy never finished; ${broken} chains incomplete; steps median ${q(lens, .5)}, 90% ${q(lens, .9)}, max ${lens.at(-1)}; time median ${q(ms, .5).toFixed(0)} ms, max ${ms.at(-1).toFixed(0)} ms`);
 if (bad.length) console.log('incomplete:', JSON.stringify(bad.slice(0, 12)));
 if (fails.length) { console.log(`${fails.length} false answers:\n` + fails.slice(0, 10).join('\n')); process.exitCode = 1; }

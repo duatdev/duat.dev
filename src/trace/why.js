@@ -8,6 +8,7 @@
 // after it. Walking back from the pixel, we only ever step to something that differs between the two.
 import { OPS, FNS } from '../hdl/cpu.js';
 import { FONT, TEXT, PAGE } from '../sim/engine.js';
+import { align, meetingPoints } from './align.js';
 import { stateAt, evaluate, pathThrough, word } from './nets.js';
 
 export function decode(w) {
@@ -75,95 +76,83 @@ export function explainInk(lab, run, lane, x, y) {
 }
 
 // ---------- a pixel that is wrong ----------
-class Events { // instructions done by one machine from the strike onward, and the n-th time each address was reached
-  constructor(rec, log, s) {
-    this.rec = rec; this.log = log; this.t = []; this.by = new Map(); this.ord = new Map();
-    for (let t = s; t < rec.ticks; t++) if (doing(rec, t)) {
-      const pc = rec.pc(t); let l = this.by.get(pc); if (!l) this.by.set(pc, l = []);
-      this.ord.set(t, l.length); l.push(t); this.t.push(t);
-      if (rec.stopped(t)) break;
-    }
+class Run { // the instructions one machine carried out from the strike onward
+  constructor({ rec, log }, s) {
+    this.rec = rec; this.log = log; this.t = []; this.index = new Map();
+    for (let t = s; t < rec.ticks; t++) if (doing(rec, t)) { this.index.set(t, this.t.length); this.t.push(t); if (rec.stopped(t)) break; }
   }
-  twin(other, t) { const l = other.by.get(this.rec.pc(t)); return l && this.ord.has(t) ? l[this.ord.get(t)] ?? -1 : -1; }
+  link(other, twin, cause) { this.other = other; this.twins = twin; this.causes = cause; }
+  twin(t) { const i = this.index.get(t); return i === undefined || this.twins[i] < 0 ? -1 : this.other.t[this.twins[i]]; }
+  cause(t) { const i = this.index.get(t); return i === undefined ? -1 : this.causes[i]; }
   next(t) { return this.rec.pc(t + 1); }
-  before(t) { let lo = 0, hi = this.t.length; while (lo < hi) { const m = lo + hi >> 1; if (this.t[m] < t) lo = m + 1; else hi = m; } return lo - 1; }
 }
 
 export function explainDifference(lab, run, d, pair, x, y) {
   const s = d.tick, addr = PAGE + y * run.widthWords + (x >> 4), bit = 15 - (x & 15);
-  const P = new Events(pair.right.rec, pair.right.log, s), Q = new Events(pair.wrong.rec, pair.wrong.log, s);
-  const wp = decidingWrite(P.log, addr, bit), wq = decidingWrite(Q.log, addr, bit);
-  const inkInWrong = d.want === 0;
-  // start from the machine that put ink here, unless it did so before the strike; then from whichever changed it later
-  const cand = [[inkInWrong ? Q : P, inkInWrong ? wq : wp], [inkInWrong ? P : Q, inkInWrong ? wp : wq]].filter(([, w]) => w && w.t >= s);
-  const strike = strikeDetail(lab.cpu, run, pair, s, d.cells);
+  const P = new Run(pair.right, s), Q = new Run(pair.wrong, s), al = align(P, Q, meetingPoints(lab.program));
+  P.link(Q, al.twinP, al.causeP); Q.link(P, al.twinQ, al.causeQ);
+  const inkInWrong = d.want === 0, strike = strikeDetail(lab.cpu, run, pair, s, d.cells);
   const base = { kind: d.trapped ? 'trapped' : inkInWrong ? 'extra' : 'missing', x, y, strike, decisive: d, pair };
-  const key = (Z, a, b) => `${Z === P ? 'P' : 'Q'}${a},${b}`;
-  const parent = new Map(), queue = [];
-  const push = (node, from) => { const k = key(node.Z, node.a, node.b) + node.type; if (!parent.has(k)) { parent.set(k, { node, from }); queue.push(k); } };
+  const nodes = new Map(), queue = [];
   let end = null, viaStrike = null;
+  const push = (node, from) => { const k = `${node.type}${node.Z === P ? 'P' : 'Q'}${node.a}`; if (!nodes.has(k)) { nodes.set(k, { node, from }); queue.push(k); } };
+  const finish = (from, via = null) => { if (end === null) { end = from; viaStrike = via; } };
 
-  const control = (Z, tz, from) => { // Z did something at tz that the other machine did not: which decision sent it there?
-    const W = Z === P ? Q : P;
-    for (let i = Z.before(tz); i >= 0; i--) {
-      const t = Z.t[i]; if (t <= s) break;
-      if (!decode(Z.rec.ir(t)).branch) continue;
-      const u = Z.twin(W, t);
-      if (u < 0 || Z.next(t) === W.next(u) || Z.rec.ir(t) !== W.rec.ir(u)) continue;
-      if (place(Z, t) !== place(W, u)) continue;
-      return push({ type: 'branch', Z, a: t, b: u }, from);
-    }
-    parting(Z, tz, from);
+  // Z did something that the other machine did not do at all. The parting that led there is the reason.
+  const blame = (Z, t, from) => part(al.partings[Z.cause(t)], from);
+  const part = (g, from) => {
+    if (!g) return;
+    if (!g.together || P.rec.ir(g.a) !== Q.rec.ir(g.b)) push({ type: 'derailed', Z: Q, a: g.b, b: g.a }, from);
+    else push({ type: 'branch', Z: Q, a: g.b, b: g.a }, from);
   };
-  const parting = (Z, tz, from) => { // the first moment the two machines went different ways
-    const W = Z === P ? Q : P;
-    for (let i = 0; i < Math.min(Z.t.length, W.t.length); i++) {
-      const t = Z.t[i], u = W.t[i];
-      if (Z.rec.pc(t) !== W.rec.pc(u) || Z.rec.ir(t) !== W.rec.ir(u)) { if (t <= tz) push({ type: 'derailed', Z: Q, a: Q === Z ? t : u, b: Q === Z ? u : t }, from); return; }
-      if (Z.next(t) !== W.next(u)) { if (t < tz) push({ type: 'branch', Z, a: t, b: u }, from); return; }
+  const stores = (list, from) => { // the write that differs, or that only one of the machines made
+    for (const [Z, t] of list) {
+      const u = Z.twin(t);
+      if (u < 0) { push({ type: 'store', Z, a: t, b: -1 }, from); continue; }
+      if (written(Z.log, t) !== written(Z.other.log, u)) push({ type: 'store', Z, a: t, b: u }, from);
     }
   };
-  const place = (Z, t) => { const st = storesTo(Z.log, 0x7fff).filter(w => w.t < t).pop(); return `${Z.rec.reg(t, 1)}|${st ? st.v : 0}`; };
-  const follow = (Z, a, b, k, from) => { // register k differs when read at tick a in Z and tick b in the other
-    const W = Z === P ? Q : P, ua = lastWriter(Z.rec, a, k, s - 1), ub = lastWriter(W.rec, b, k, s - 1);
-    if (ua <= s && ub <= s) { end = from; viaStrike = { reg: k }; return true; }
-    if (ua > s && Z.twin(W, ua) === ub) { push({ type: 'value', Z, a: ua, b: ub, reg: k }, from); return false; }
-    // the same line of the program, but one machine read a different instruction there
-    for (const [Y, u] of [[Z, ua], [W, ub]]) { const V = Y === P ? Q : P, x = u > s ? Y.twin(V, u) : -1; if (x > s && Y.rec.ir(u) !== V.rec.ir(x)) { push({ type: 'derailed', Z: Q, a: Y === Q ? u : x, b: Y === Q ? x : u }, from); return false; } }
-    const matched = ua > s && Z.twin(W, ua) >= 0 && Z.twin(W, ua) < b;
-    if (ua > s && !matched) control(Z, ua, from); else if (ub > s) control(W, ub, from); else if (ua > s) control(Z, ua, from);
-    return false;
+  // Register k was read with different values at a (in Z) and b (in the other). Where did each value come from?
+  const follow = (Z, a, b, k, from) => {
+    const W = Z.other, ua = lastWriter(Z.rec, a, k, s - 1), ub = lastWriter(W.rec, b, k, s - 1);
+    if (ua <= s && ub <= s) {
+      const on = ua === s || ub === s;                 // written by the very instruction the strike hit, or simply damaged by it
+      return finish(from, { reg: k, during: on });
+    }
+    for (const [Y, u] of [[Z, ua], [W, ub]]) {
+      if (u <= s) continue;
+      const v = Y.twin(u);
+      if (v < 0) blame(Y, u, from);
+      else if (Y.rec.ir(u) !== Y.other.rec.ir(v)) push({ type: 'derailed', Z: Q, a: Y === Q ? u : v, b: Y === Q ? v : u }, from);
+      else if (Y.rec.reg(u + 1, k) !== Y.other.rec.reg(v + 1, k)) push({ type: 'value', Z: Y, a: u, b: v, reg: k }, from);
+    }
   };
 
-  // A write that both machines made, to the same place with the same value, cannot be the difference.
-  const stores = (list, from) => {
-    const real = list.filter(([Z, a]) => { const W = Z === P ? Q : P, b = Z.twin(W, a); return b < 0 || Z.rec.ir(a) !== W.rec.ir(b) || written(Z.log, a) !== written(W.log, b); });
-    for (const [Z, a] of real) push({ type: 'store', Z, a, b: Z.twin(Z === P ? Q : P, a) }, from);
-    if (!real.length && list.length) parting(list[0][0], Infinity, from);
-  };
-  if (d.trapped) parting(Q, Infinity, null);
-  else stores(cand.map(([Z, w]) => [Z, w.t]), null);
-
-  search: for (let h = 0; h < queue.length && h < 20000; h++) {
-    const k = queue[h], { node } = parent.get(k), { type, Z, a, b } = node, W = Z === P ? Q : P;
-    if (a <= s || type === 'derailed') { end = k; break; }
-    if (b < 0) { control(Z, a, k); continue; }
-    if (b <= s) { end = k; break; }
+  if (d.trapped) part(al.partings[0], null);
+  else {
+    const wp = decidingWrite(P.log, addr, bit), wq = decidingWrite(Q.log, addr, bit);
+    stores((inkInWrong ? [[Q, wq], [P, wp]] : [[P, wp], [Q, wq]]).filter(([, w]) => w && w.t >= s).map(([Z, w]) => [Z, w.t]), null);
+  }
+  for (let h = 0; h < queue.length && end === null; h++) {
+    const k = queue[h], { type, Z, a, b } = nodes.get(k).node, W = Z.other;
+    if (a <= s || (b >= 0 && b <= s)) { finish(k); break; }
+    if (type === 'derailed') { // a different instruction, or a different place: only the strike can do that to a healthy machine
+      if (Math.min(a, b) <= s + 1) finish(k); else { const g = al.partings.find(g => g.a < (Z === P ? a : b)); if (g) part(g, k); }
+      continue;
+    }
+    if (b < 0) { blame(Z, a, k); continue; }
+    if (Z.rec.ir(a) !== W.rec.ir(b)) { push({ type: 'derailed', Z: Q, a: Z === Q ? a : b, b: Z === Q ? b : a }, k); continue; }
     const i = decode(Z.rec.ir(a));
-    if (Z.rec.ir(a) !== W.rec.ir(b)) { end = k; break; }
     let any = false;
-    for (const r of i.reads) if (Z.rec.reg(a, r) !== W.rec.reg(b, r)) { any = true; if (follow(Z, a, b, r, k)) break search; }
+    for (const r of i.reads) if (Z.rec.reg(a, r) !== W.rec.reg(b, r)) { any = true; follow(Z, a, b, r, k); if (end !== null) break; }
     if (i.op === 'lw' && !any) { // same address, different contents
-      const m = Z.rec.adr(a) & 0x7fff, wa = storesTo(Z.log, m).filter(w => w.t < a).pop(), wb = storesTo(W.log, m).filter(w => w.t < b).pop();
-      const ta = wa ? wa.t : -1, tb = wb ? wb.t : -1;
-      if (ta <= s && tb <= s) { end = k; viaStrike = { addr: m }; break; }
-      stores([[Z, ta], [W, tb]].filter(([, t]) => t > s), k);
-      any = true;
+      const m = Z.rec.adr(a) & 0x7fff, last = (Y, t) => storesTo(Y.log, m).filter(w => w.t < t).pop()?.t ?? -1, ta = last(Z, a), tb = last(W, b);
+      if (ta < s && tb < s) finish(k, { addr: m });
+      else stores([[Z, ta], [W, tb]].filter(([, t]) => t >= s), k);
     }
-    if (!any) control(Z, a, k);
   }
   const chain = [];
-  for (let k = end; k; k = parent.get(k).from) chain.push(parent.get(k).node); // strike first, pixel last
+  for (let k = end; k; k = nodes.get(k).from) chain.push(nodes.get(k).node); // strike first, pixel last
   const steps = chain.map(n => describe(n, P, Q));
   return { ...base, complete: end !== null, viaStrike, steps, short: collapse(steps) };
 }
