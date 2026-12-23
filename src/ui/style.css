@@ -13,7 +13,7 @@ button { cursor: pointer; }
 .book { display: grid; grid-template: "page chip" auto "notes chip" 1fr / minmax(0, 1fr) minmax(0, 1fr); min-height: 100svh; }
 .page { grid-area: page; padding: 22px var(--pad) 0; }
 .notes { grid-area: notes; padding: 34px var(--pad) 56px; }
-.chip { grid-area: chip; position: sticky; top: 0; height: 100svh; background: var(--blue); color: var(--sky); overflow: hidden; }
+.chip { grid-area: chip; position: sticky; top: 0; height: 100svh; background: var(--blue); color: var(--sky); overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 
 h1 { font-size: 21px; font-weight: 700; margin: 0 0 18px; }
 h2 { font-size: 23px; line-height: 1.2; font-weight: 700; margin: 0; text-wrap: balance; }
@@ -68,10 +68,11 @@ textarea { display: block; width: 100%; padding: 9px 12px; border: 1.5px solid v
 .tests { margin-top: 10px; padding-left: 34px; color: var(--soft); } .tests p { margin: 0 0 6px; max-width: 62ch; }
 .asking { margin: 0; color: var(--soft); }
 
-.chip canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.die { position: relative; min-width: 0; margin: 10px 12px 0; }
+.die canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #labels { position: absolute; inset: 0; pointer-events: none; }
-.caption { position: absolute; left: 0; bottom: 0; margin: 0; padding: 8px 16px 11px; background: var(--blue); color: #fff; max-width: calc(100% - 230px); }
-.harm { position: absolute; right: 0; bottom: 0; padding: 8px 16px 11px; background: var(--blue); color: #fff; cursor: pointer; }
+.bar { display: flex; justify-content: space-between; gap: 4px 20px; padding: 9px 18px 13px; color: #fff; }
+.bar p { margin: 0; } .harm { cursor: pointer; white-space: nowrap; }
 .harm input { accent-color: var(--gold); width: 17px; height: 17px; vertical-align: -3px; margin: 0 4px 0 0; }
 
 .notes h2 { margin-bottom: 8px; } .notes p { margin: 0 0 10px; max-width: 62ch; } .notes a { color: inherit; text-underline-offset: 3px; }
@@ -93,7 +94,6 @@ textarea { display: block; width: 100%; padding: 9px 12px; border: 1.5px solid v
   .chip { position: relative; height: min(112vw, 78svh); }
   .buttons { gap: 8px; flex-wrap: nowrap; } .buttons button { padding: 0 12px 1px; flex: 1 1 auto; }
   .next { min-height: 2.9em; }
-  .caption { max-width: none; right: 0; bottom: 42px; }
-  .harm { left: 0; }
+  .bar { flex-direction: column; } .bar p { min-height: 2.9em; }
 }
 @media (prefers-reduced-motion: reduce) { .hit { animation: none; } #thread { transition: none; } }

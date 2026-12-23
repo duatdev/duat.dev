@@ -6,7 +6,6 @@ import { PAGE } from '../sim/engine.js';
 import { stateAt, evaluate } from '../trace/nets.js';
 import { cellPlace, cellName } from '../trace/names.js';
 import { encode, charOf } from '../font/glyphs.js';
-import { DieView } from '../die/view.js';
 import { Sheet } from './sheet.js';
 import { Player } from './player.js';
 import { Thread } from './thread.js';
@@ -16,7 +15,8 @@ import * as link from './link.js';
 const $ = id => document.getElementById(id), fmt = n => n.toLocaleString('en-US'), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), narrow = matchMedia('(max-width: 900px)');
 const press = matchMedia('(hover: hover)').matches ? 'Click' : 'Tap';
-const cpu = buildCPU(), engine = new Engine(), breaks = new Breaks(cpu.G + cpu.F);
+const began = performance.now(), cpu = buildCPU(), slow = performance.now() - began > 30;
+const engine = new Engine(), breaks = new Breaks(cpu.G + cpu.F);
 const sheet = new Sheet($('sheet')), player = new Player(), thread = new Thread($('thread'));
 document.querySelectorAll('[data-gates]').forEach(e => { e.textContent = fmt(cpu.G); });
 document.querySelectorAll('[data-bits]').forEach(e => { e.textContent = fmt(cpu.F); });
@@ -27,8 +27,6 @@ const state = { text: shared ? shared.text.slice(0, 200) : INTRO, words: shared?
 let view = null;
 
 // ---------- the chip ----------
-try { view = new DieView($('chip'), cpu, { labels: $('labels') }); }
-catch (e) { $('chip').hidden = true; $('caption').textContent = 'The chip needs WebGL2, which this browser does not offer. Everything else still works.'; }
 const caption = cell => {
   if (!view) return;
   const c = cell ?? -1;
@@ -37,7 +35,18 @@ const caption = cell => {
   $('caption').textContent = `${cap(cellName(cpu, c))}, ${cellPlace(cpu, c)}. ${b ? `Stuck at ${b.value}. ${press} to repair it.` : `${press} to break it.`}`;
 };
 const cap = s => s[0].toUpperCase() + s.slice(1);
-if (view) { view.onTap = c => { if (c >= 0) toggle(c); }; view.onHover = c => { caption(c); wake(); }; }
+// The words come first. Laying out the chip holds up the page for a moment, so a slow device does it after the first drawing.
+async function chip(first) {
+  $('caption').textContent = `Placing ${fmt(cpu.G)} gates.`;
+  await first; await new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+  if (slow) while (player.playing) await new Promise(r => setTimeout(r, 60));
+  try {
+    const { DieView } = await import('../die/view.js'); view = new DieView($('chip'), cpu, { labels: $('labels') });
+    view.onTap = c => { if (c >= 0) toggle(c); }; view.onHover = c => { caption(c); wake(); };
+    view.resize(); if (state.run) view.setBroken(state.run.faults); lit = -1; if (window.gates) window.gates.view = view;
+  } catch (e) { console.warn(e); $('chip').hidden = true; $('caption').textContent = 'The chip needs WebGL2, which this browser does not offer. Everything else still works.'; }
+  caption(); wake();
+}
 
 // ---------- running the machine ----------
 const sentence = () => { const e = encode(state.text); return e; };
@@ -256,7 +265,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && state.dot) { unask(
 document.addEventListener('visibilitychange', () => { document.hidden ? breaks.stop() : breaks.results.size < (cpu.G + cpu.F) * 2 && sweep(); });
 
 // ---------- the loop ----------
-let awake = false, lit = -1;
+let awake = false, lit = -1, lamp = 0;
 function wake() { if (!awake) { awake = true; requestAnimationFrame(frame); } }
 function frame(now) {
   awake = false; const r = state.run; let more = false;
@@ -264,7 +273,8 @@ function frame(now) {
     const was = player.playing, t = player.step(now);
     sheet.seek(t, now); if (sheet.draw(now)) more = true;
     if (view && t !== lit && !(state.dot && !was && lit === -1 && why.answer?.steps[why.at]?.light)) {
-      lit = t; const v = evaluate(cpu, stateAt(r.rec, t), r.rec.md(t), r.map); was ? view.activity(v) : view.settle(v);
+      // While it plays, show single real ticks a few times a second: what changed between one tick and the next.
+      if (!was || now - lamp > 95) { lamp = now; lit = t; const at = k => evaluate(cpu, stateAt(r.rec, k), r.rec.md(k), r.map); view.settle(at(was && t ? t - 1 : t)); if (was && t) view.activity(at(t)); }
     }
     const s = $('scrub'); if (+s.value !== t) s.value = t; s.style.setProperty('--at', `${t / Math.max(1, r.last) * 100}%`);
     $('clock').textContent = `tick ${fmt(t)} of ${fmt(r.last)}`;
@@ -277,10 +287,11 @@ function frame(now) {
 }
 
 // ---------- start ----------
-caption(); view?.resize(); measure();
+measure();
 (async () => {
-  await run('first');
-  if (shared?.broken.length) { // the link shows the break happening, as it did for the person who sent it
+  const first = run('first'), drawn = chip(first);
+  await first;
+  if (shared?.broken.length) { await drawn; // the link shows the break happening, as it did for the person who sent it
     await new Promise(r => setTimeout(r, calm.matches ? 0 : 1500));
     state.ask = shared.dot; const valid = shared.broken.filter(f => f.cell < cpu.G + cpu.F), last = valid.pop();
     state.broken = valid; if (last) snap(last.cell, last.value);

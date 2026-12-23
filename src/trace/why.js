@@ -44,7 +44,8 @@ export function explainInk(lab, run, lane, x, y) {
   let b = bit, t = w.t, k = decode(rec.ir(t)).d;
   const add = (kind, o) => {
     if (kind === 'luck' && !rec.strike(t) && rec.strike(t + 1)) t++; // a stuck memory bit does its harm when it is next used
-    steps.push({ kind, tick: t, pc: rec.pc(t) - 1 & 0xffff, ir: rec.ir(t), ...o }); };
+    steps.push({ kind, tick: t, pc: rec.pc(t) - 1 & 0xffff, ir: rec.ir(t), ...o });
+  };
   add('store', { addr, value: w.v, bit, reg: k });
   if (!(rec.reg(t, k) >> bit & 1)) { add('luck', { reg: 0 }); return { kind: 'ink', x, y, lane, steps, touched: true }; }
   const back = (k) => { const u = lastWriter(rec, t, k); if (u < 0) return null; const same = rec.reg(u + 1, k) === rec.reg(t, k); t = u; return { u, same }; };

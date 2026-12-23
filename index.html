@@ -10,6 +10,31 @@
 <link rel="preload" href="fonts/alegreya-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="firmware/typeset.asm" as="fetch" crossorigin>
 <link rel="stylesheet" href="src/ui/style.css">
+<link rel="modulepreload" href="src/hdl/cpu.js">
+<link rel="modulepreload" href="src/hdl/netlist.js">
+<link rel="modulepreload" href="src/engine/client.js">
+<link rel="modulepreload" href="src/engine/breaks.js">
+<link rel="modulepreload" href="src/sim/record.js">
+<link rel="modulepreload" href="src/sim/codegen.js">
+<link rel="modulepreload" href="src/sim/engine.js">
+<link rel="modulepreload" href="src/trace/nets.js">
+<link rel="modulepreload" href="src/trace/names.js">
+<link rel="modulepreload" href="src/font/glyphs.js">
+<link rel="modulepreload" href="src/ui/sheet.js">
+<link rel="modulepreload" href="src/ui/player.js">
+<link rel="modulepreload" href="src/ui/thread.js">
+<link rel="modulepreload" href="src/ui/why.js">
+<link rel="modulepreload" href="src/ui/link.js">
+<link rel="modulepreload" href="src/engine/worker.js">
+<link rel="modulepreload" href="src/asm/assembler.js">
+<link rel="modulepreload" href="src/trace/lab.js">
+<link rel="modulepreload" href="src/trace/why.js">
+<link rel="modulepreload" href="src/trace/align.js">
+<link rel="modulepreload" href="src/trace/light.js">
+<link rel="modulepreload" href="src/trace/say.js">
+<link rel="modulepreload" href="src/die/view.js" fetchpriority="low">
+<link rel="modulepreload" href="src/die/place.js" fetchpriority="low">
+<link rel="modulepreload" href="src/die/shaders.js" fetchpriority="low">
 <script type="module" src="src/ui/app.js"></script>
 </head>
 <body>
@@ -37,10 +62,11 @@
     <section id="why" class="why" aria-live="polite" hidden></section>
   </section>
   <section class="leaf chip" aria-label="The chip">
-    <canvas id="chip"></canvas>
-    <div id="labels" aria-hidden="true"></div>
-    <p id="caption" class="caption"></p>
-    <label class="harm"><input id="harm" type="checkbox"> <span id="harm-text">Show which gates matter</span></label>
+    <div class="die"><canvas id="chip"></canvas><div id="labels" aria-hidden="true"></div></div>
+    <div class="bar">
+      <p id="caption"></p>
+      <label class="harm"><input id="harm" type="checkbox"> <span id="harm-text">Show which gates matter</span></label>
+    </div>
   </section>
   <section class="leaf notes" aria-labelledby="real">
     <h2 id="real">What is real here</h2>
