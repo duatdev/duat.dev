@@ -31,6 +31,15 @@ export class Sim {
     for (let i = 0; i < this.words; i++) u32[(L.NET + this.S0(1)) / 4 + i] = 0xffffffff;
     u16.set(rom, L.ROM >> 1); u16.fill(0, L.RAM >> 1, L.LOG >> 1);
   }
+  // Put every machine in the same known state: the flip-flops as given, and memory as these writes left it.
+  restore(tick, bits, writes) {
+    const { L, u32, u16, cpu } = this, broken = new Set(this.faultCells), n = L.S >> 2;
+    u32[4] = tick;
+    bits.forEach((b, i) => { const at = (broken.has(cpu.G + i) ? L.RAW + i * L.S : L.NET + cpu.cells[cpu.G + i].o * L.S) >> 2; u32.fill(b ? 0xffffffff : 0, at, at + n); });
+    const ram = L.RAM >> 1;
+    for (let i = 0; i < writes.length && writes[i] < tick; i += 2) u16[ram + (writes[i + 1] >>> 16 & 0x3fff)] = writes[i + 1];
+    for (let l = 1; l < this.lanes; l++) u16.copyWithin(ram + l * RAM_WORDS, ram, ram + RAM_WORDS);
+  }
   S0(n) { return n * this.L.S; }
   clearFaults() { for (let j = 0; j < this.faultCells.length; j++) for (let w = 0; w < this.words; w++) { this.u32[this.m(j, 0) + w] = 0xffffffff; this.u32[this.m(j, 1) + w] = 0; } }
   m(j, k) { return (this.L.MASK + (j * 2 + k) * this.L.S) >> 2; }

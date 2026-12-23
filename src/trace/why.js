@@ -42,7 +42,9 @@ export function explainInk(lab, run, lane, x, y) {
   const rec = lane ? run.broken : run.healthy, log = run.logs[lane], bit = 15 - (x & 15), addr = PAGE + y * run.widthWords + (x >> 4);
   const steps = [], w = decidingWrite(log, addr, bit);
   let b = bit, t = w.t, k = decode(rec.ir(t)).d;
-  const add = (kind, o) => { steps.push({ kind, tick: t, pc: rec.pc(t) - 1 & 0xffff, ir: rec.ir(t), ...o }); };
+  const add = (kind, o) => {
+    if (kind === 'luck' && !rec.strike(t) && rec.strike(t + 1)) t++; // a stuck memory bit does its harm when it is next used
+    steps.push({ kind, tick: t, pc: rec.pc(t) - 1 & 0xffff, ir: rec.ir(t), ...o }); };
   add('store', { addr, value: w.v, bit, reg: k });
   if (!(rec.reg(t, k) >> bit & 1)) { add('luck', { reg: 0 }); return { kind: 'ink', x, y, lane, steps, touched: true }; }
   const back = (k) => { const u = lastWriter(rec, t, k); if (u < 0) return null; const same = rec.reg(u + 1, k) === rec.reg(t, k); t = u; return { u, same }; };

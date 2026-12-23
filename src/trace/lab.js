@@ -3,6 +3,7 @@ import { Sim, buildROM, PAGE } from '../sim/engine.js';
 import { Recording } from '../sim/record.js';
 import { explainInk, explainDifference } from './why.js';
 import { lightSteps } from './light.js';
+import { stateAt, evaluate } from './nets.js';
 
 // Some older browsers can only do 32 machines at a time instead of 128. Same answers, more slowly.
 export const hasSimd = () => WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
@@ -79,12 +80,15 @@ export class Lab {
     // for each of 65,536 addresses) before it finds the program again, so be patient with any that are still going.
     const end = Math.min(this.maxTicks, run.ticks + 2 * run.healthyTicks + 132000);
     const see = l => sim.page(l, addr + 1)[addr] >> bit & 1;
+    const t = settledAt(run.logs[1], PAGE + addr, bit); let settled = 0; while (settled < ticks.length && ticks[settled] <= t) settled++;
     let lo = 0, hi = upTo || ticks.length, runs = 0, first = !upTo, again = !!upTo;   // after lo strikes: right. After hi strikes: wrong.
     while (first || hi - lo > 1) {
       const n = Math.min(wide - 1, hi - lo - 1), at = [];
-      for (let k = 1; k <= n; k++) { const v = lo + Math.round(k * (hi - lo) / (n + 1)); if (v > lo && v < hi && v !== at.at(-1)) at.push(v); }
+      const spread = (a, b, m) => { for (let k = 1; k <= m; k++) { const v = a + Math.round(k * (b - a) / (m + 1)); if (v > a && v < b && v !== at.at(-1)) at.push(v); } };
+      // most of the first samples go before the moment the pixel was last settled, where the answer usually is
+      if (first && settled > lo && settled < hi && n > 20) { const m = Math.round(n * .75); spread(lo, settled, m); at.push(settled); spread(settled, hi, n - m - 2); } else spread(lo, hi, n);
       if (first) at.push(hi);
-      const right = this.heal(sim, rom, faults, at.map(i => ticks[i - 1] + 1), end).map(l => see(l) === want);
+      const right = this.heal(sim, run, at.map(i => ticks[i - 1] + 1), end).map(l => see(l) === want);
       runs += at.length;
       if (first && !right.includes(false)) return { trapped: true, ticks, strikes: ticks.length, runs, end, want };
       const k = first && right.at(-1) ? right.lastIndexOf(true, right.lastIndexOf(false)) : right.lastIndexOf(true);
@@ -111,13 +115,22 @@ export class Lab {
   turning(run, d) {
     const n = Math.min(this.wide - 1, d.ticks.length), from = d.ticks.length - n, ids = run.faults.map(f => f.cell), at = new Array(n + 1).fill(Infinity);
     const sim = this.sim(`heal:${ids.join()}`, () => new Sim(this.cpu, { simd: this.simd, lanes: this.wide, faultCells: ids }));
-    const lanes = this.heal(sim, run.rom, run.faults, [d.ticks[from], ...d.ticks.slice(from).map(t => t + 1)], 0);
+    const lanes = this.heal(sim, run, [d.ticks[from], ...d.ticks.slice(from).map(t => t + 1)], 0);
     while (sim.tick < d.end && !this.done(sim)) { sim.run(2); for (const l of lanes) if (at[l] === Infinity && sim.stopped(l)) at[l] = sim.tick; }
     return lanes.slice(1).filter(l => at[l] !== at[l - 1]).map(l => from + l - 1).reverse().slice(0, 4);
   }
+  // The damaged machine as it stood at the start of tick t. A broken flip-flop hides the value it was last told to
+  // hold, so the true values are worked out from the tick before.
+  moment(run, t) {
+    if (t <= 0) return [];
+    const v = evaluate(this.cpu, stateAt(run.broken, t - 1), run.broken.md(t - 1), new Map(run.faults.map(f => [f.cell, f.value])));
+    return Array.from({ length: this.cpu.F }, (_, i) => v[this.cpu.cells[this.cpu.G + i].a]);
+  }
   // Run one machine per heal time. Machine k has its broken gates until heal[k], then works perfectly.
-  heal(sim, rom, faults, heal, end) {
-    sim.reset(rom); sim.clearFaults();
+  // They are all the same until the first repair, so start there.
+  heal(sim, run, heal, end) {
+    const { rom, faults } = run, t0 = Math.min(...heal);
+    sim.reset(rom); if (t0 > 0) sim.restore(t0, this.moment(run, t0), run.logs[1]); sim.clearFaults();
     heal.forEach((_, l) => faults.forEach((f, j) => sim.setFault(j, l, f.value)));
     sim.ignoreLanes(heal.length); sim.wait = [...heal.keys()];
     const order = [...heal.keys()].sort((a, b) => heal[a] - heal[b]);
@@ -129,9 +142,11 @@ export class Lab {
   pair(run, d) {
     const { cpu } = this, ids = run.faults.map(f => f.cell), cap = this.maxTicks;
     const sim = this.sim(`pair:${ids.join()}`, () => new Sim(cpu, { lanes: 2, record: 2, recTicks: cap, logCap: cap >> 3, faultCells: ids }));
-    this.heal(sim, run.rom, run.faults, [d.tick, d.tick + 1], Math.min(cap, d.end));
-    const data = sim.record();
-    return { right: { rec: new Recording(data, 2, 0), log: sim.log(0) }, wrong: { rec: new Recording(data, 2, 1), log: sim.log(1) }, ticks: sim.tick };
+    this.heal(sim, run, [d.tick, d.tick + 1], Math.min(cap, d.end));
+    // the recording starts at the strike; what was written before it is the same for both
+    let n = 0; while (n < run.logs[1].length && run.logs[1][n] < d.tick) n += 2;
+    const data = sim.record(), before = run.logs[1].subarray(0, n), whole = log => { const o = new Uint32Array(n + log.length); o.set(before); o.set(log, n); return o; };
+    return { right: { rec: new Recording(data, 2, 0), log: whole(sim.log(0)) }, wrong: { rec: new Recording(data, 2, 1), log: whole(sim.log(1)) }, ticks: sim.tick };
   }
 
   pixel(run, lane, x, y) { return pageOf(run.logs[lane], run.widthWords, y * run.widthWords + (x >> 4)) >> (15 - (x & 15)) & 1; }
@@ -176,6 +191,12 @@ function loopOf(rec, ticks, size) {
   return { pcs: [...pcs].sort((a, b) => a - b) };
 }
 
+// When one bit of memory last changed for good.
+function settledAt(log, a, bit) {
+  let t = Infinity, v = -1;
+  for (let i = log.length - 2; i >= 0; i -= 2) if (log[i + 1] >>> 16 === a) { const b = log[i + 1] >> bit & 1; if (v < 0) v = b; if (b !== v) break; t = log[i]; }
+  return t;
+}
 // Final value of one word of the page, from the list of writes.
 export function pageOf(log, widthWords, addr) {
   const a = PAGE + addr;

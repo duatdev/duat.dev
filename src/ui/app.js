@@ -93,8 +93,9 @@ function present(r, reason, extra) {
     sheet.seek(from, now, true); plan = [{ from, to: total, ms: clamp((total - from) / 28, 90, 650) }];
   }
   r.writes = sheet.writes;
-  if (!plan.length) { player.seek(total); sheet.seek(total, now, true); finish(); } else player.play(plan, now);
   player.onEnd = finish;
+  if (plan.length) player.play(plan, now); else player.seek(total);
+  if (!player.playing) { sheet.seek(total, now, true); finish(); }
   listBroken(); say(); wake();
   clearTimeout(run.sweep); run.sweep = setTimeout(sweep, reason === 'first' ? 500 : 700);
 }
