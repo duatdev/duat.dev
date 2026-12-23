@@ -164,6 +164,7 @@ function describe({ type, Z, a, b, reg }, P, Q) {
   const mine = val(Z, a), other = val(W, b);
   o.should = Z === P ? mine : other; o.got = Z === P ? other : mine;
   if (type === 'store') { const at = (E, t) => { const x = t < 0 ? -1 : written(E.log, t); return x < 0 ? null : x >>> 16; }; o.addrShould = Z === P ? at(P, a) : at(P, b); o.addrGot = Z === Q ? at(Q, a) : at(Q, b); }
+  if (type === 'derailed') { o.pc = P.rec.pc(b) - 1 & 0xffff; o.pcGot = Q.rec.pc(a) - 1 & 0xffff; }
   if (type === 'branch') { o.toShould = Z === P ? P.next(a) : P.next(b); o.toGot = Z === Q ? Q.next(a) : Q.next(b); }
   return o;
 }

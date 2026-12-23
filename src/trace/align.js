@@ -46,7 +46,8 @@ export function align(p, q, meet) {
     if (ni === i && nj === j) break;
     i = ni; j = nj;
   }
-  // whatever is left over when one run ends
+  // One run ended and the other went on: the last thing they did together is where they parted.
+  if ((i < np) !== (j < nq) && i > 0 && j > 0) partings.push({ a: p.t[i - 1], b: q.t[j - 1], together: true });
   for (; i < np; i++) if (twinP[i] < 0 && causeP[i] < 0) causeP[i] = partings.length - 1;
   for (; j < nq; j++) if (twinQ[j] < 0 && causeQ[j] < 0) causeQ[j] = partings.length - 1;
   return { twinP, twinQ, causeP, causeQ, partings };

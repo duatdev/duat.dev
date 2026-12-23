@@ -44,7 +44,8 @@ export class Lab {
   // for which "repaired just before" comes out right and "repaired just after" comes out wrong.
   // If every repair we try would have saved the pixel, right up to the end, nothing has ruined it: the machine is
   // trapped and never got that far. If only the late repairs save it, the machine lost it once and then started over.
-  decisive(run, x, y) {
+  // upTo: only look at strikes before this one, already known to leave the pixel wrong.
+  decisive(run, x, y, upTo = 0) {
     const { cpu } = this, { rom, widthWords, faults } = run, wide = 128;
     const ticks = []; for (let t = 0; t < run.ticks; t++) if (run.broken.strike(t)) ticks.push(t);
     if (!ticks.length) return null;
@@ -55,7 +56,7 @@ export class Lab {
     // for each of 65,536 addresses) before it finds the program again, so be patient with any that are still going.
     const end = Math.min(this.maxTicks, run.ticks + 2 * run.healthyTicks + 132000);
     const see = l => sim.page(l, addr + 1)[addr] >> bit & 1;
-    let lo = 0, hi = ticks.length, runs = 0, first = true, again = false;   // after lo strikes: right. After hi strikes: wrong.
+    let lo = 0, hi = upTo || ticks.length, runs = 0, first = !upTo, again = !!upTo;   // after lo strikes: right. After hi strikes: wrong.
     while (first || hi - lo > 1) {
       const n = Math.min(wide - 1, hi - lo - 1), at = [];
       for (let k = 1; k <= n; k++) { const v = lo + Math.round(k * (hi - lo) / (n + 1)); if (v > lo && v < hi && v !== at.at(-1)) at.push(v); }
@@ -115,24 +116,40 @@ export class Lab {
   why(x, y, run = this.last) {
     const h = this.pixel(run, 0, x, y), b = run.broken ? this.pixel(run, 1, x, y) : h;
     if (h === b) return b ? explainInk(this, run, run.broken ? 1 : 0, x, y) : { kind: 'blank', x, y, steps: [] };
-    const d = this.decisive(run, x, y);
-    if (!d.trapped) return explainDifference(this, run, d, this.pair(run, d), x, y);
-    // Trapped: find a late strike that sent the machine round once more, and explain that instead.
-    const about = i => { const one = { ...d, tick: d.ticks[i], index: i + 1, cells: run.faults.map(f => f.cell) }; return explainDifference(this, run, one, this.pair(run, one), x, y); };
-    let e = about(d.ticks.length - 1);
-    if (!e.complete) for (const i of this.turning(run, d)) { e = about(i); if (e.complete) break; }
-    return { ...e, loop: loopOf(run.broken, run.ticks) };
+    const d = this.decisive(run, x, y), ruined = d => explainDifference(this, run, d, this.pair(run, d), x, y);
+    if (!d.trapped) return ruined(d);
+    const loop = loopOf(run.broken, run.ticks, this.program.words.length), last = d.ticks.length - 1;
+    // Find a strike that shows how it is trapped. For a frozen or circling machine that is a late one. A machine
+    // that has left its program is wandering, and what matters is the strike that threw it out.
+    const before = t => { const c = []; for (let i = last; i >= 0 && c.length < 6; i--) if (d.ticks[i] <= t) c.push(i); return c; };
+    let e = null, tests = d.runs;
+    for (const list of [() => loop.lost ? before(loop.left + 1) : [], () => [last], () => this.turning(run, d)]) {
+      for (const i of list()) {
+        const one = { ...d, tick: d.ticks[i], index: i + 1, cells: run.faults.map(f => f.cell) }, pair = this.pair(run, one);
+        // These are two more repair times. If either leaves the pixel wrong, something did ruin it, and we look there.
+        const see = m => pageOf(m.log, run.widthWords, y * run.widthWords + (x >> 4)) >> (15 - (x & 15)) & 1;
+        const bad = see(pair.right) !== d.want ? i : see(pair.wrong) !== d.want ? i + 1 : 0;
+        if (bad) return ruined(this.decisive(run, x, y, bad));
+        e = explainDifference(this, run, one, pair, x, y); tests += 2;
+        if (loop.frozen) e = { ...e, steps: [], short: [], viaStrike: null, complete: e.strike.hit.length > 0 };
+        if (e.complete) break;
+      }
+      if (e?.complete) break;
+    }
+    return { ...e, loop, decisive: { ...e.decisive, runs: tests } };
   }
 }
 
-// The instructions a trapped machine keeps repeating, or none if it has frozen altogether.
-function loopOf(rec, ticks) {
-  const pcs = new Set(); let laps = 0;
-  if (rec.stopped(ticks - 1)) return { frozen: true, pcs: [], laps: 0 };
-  for (let t = Math.max(0, ticks - 1500); t < ticks; t++) if (rec.phase(t)) pcs.add(rec.pc(t) - 1 & 0xffff);
-  const mark = Math.min(...pcs); let since = ticks;
-  for (let t = ticks - 1; t >= 0; t--) if (rec.phase(t)) { const pc = rec.pc(t) - 1 & 0xffff; if (!pcs.has(pc)) break; since = t; if (pc === mark) laps++; }
-  return { frozen: false, pcs: [...pcs].sort((a, b) => a - b), laps, since };
+// What a trapped machine was doing when we stopped it: frozen, lost outside its program, or repeating itself.
+function loopOf(rec, ticks, size) {
+  if (rec.stopped(ticks - 1)) return { frozen: true, pcs: [] };
+  const at = t => rec.pc(t) - 1 & 0x7fff, pcs = new Set(); let left = -1;
+  for (let t = Math.max(0, ticks - 1500); t < ticks; t++) if (rec.phase(t)) pcs.add(at(t));
+  if (Math.max(...pcs) >= size) { // lost: when did it last step outside?
+    for (let t = ticks - 1, out = false; t >= 0 && left < 0; t--) if (rec.phase(t)) { if (at(t) >= size) out = true; else if (out) left = t; }
+    return { lost: true, left: Math.max(left, 0), pcs: [] };
+  }
+  return { pcs: [...pcs].sort((a, b) => a - b) };
 }
 
 // Final value of one word of the page, from the list of writes.

@@ -1,6 +1,7 @@
 // Turns an answer from why.js into plain sentences. Every number quoted here comes from the recording.
 import { PAGE, FONT, TEXT } from '../sim/engine.js';
 import { decode } from './why.js';
+import { disassemble } from '../asm/assembler.js';
 
 const fmt = n => n.toLocaleString('en-US');
 const signed = v => v > 32767 ? v - 65536 : v;
@@ -20,10 +21,11 @@ export class Teller {
     if (v === null || v === undefined) return 'nothing';
     if (what === 'the character') return nameOf(v);
     if (/^whether/.test(what)) return v ? 'yes' : 'no';
-    if (/place in the text|place being looked at/.test(what)) { const i = v - TEXT; return i >= 0 && i <= run.codes.length ? `character ${i + 1}` : `address ${fmt(v)}, outside your text`; }
+    if (/place in the text|place being looked at/.test(what)) { const i = (v & 0x7fff) - TEXT; return i >= 0 && i <= run.codes.length ? `character ${i + 1}` : `address ${fmt(v)}, outside your text`; }
     if (/letter's place in the font/.test(what) && v >= FONT && v < FONT + 4096) return `the picture of ${nameOf(v - FONT >> 4)}`;
     if (what === 'the row of the letter' && v >= FONT && v < FONT + 4096) return `row ${v & 15} of ${nameOf(v - FONT >> 4)}`;
-    if (/place on the page|line being written/.test(what)) { const i = v - PAGE; return i >= 0 && i < 0x4000 ? `row ${fmt(i / run.widthWords | 0)}, column ${i % run.widthWords * 16}` : `address ${fmt(v)}, off the page`; }
+    if (/place on the page|line being written/.test(what)) { const i = (v & 0x7fff) - PAGE; return i >= 0 ? // memory ignores the top address bit
+      `row ${fmt(i / run.widthWords | 0)}, column ${i % run.widthWords * 16}` : `address ${fmt(v)}, off the page`; }
     if (/ink|spills|moved to the pen|on the page|letter added/.test(what)) return v ? v.toString(2).padStart(16, '0').replace(/0/g, '·').replace(/1/g, '█') : 'no ink';
     return fmt(signed(v));
   }
@@ -69,7 +71,7 @@ export class Teller {
       const go = t => this.line(t)?.section ? (this.line(t).say || 'carry on') : 'leave its program';
       return { say: `So it took a wrong turn. It should have gone on to “${go(st.toShould)}”, but went to “${go(st.toGot)}”.${times}`, at: st };
     }
-    if (st.type === 'derailed') return { say: `So the machine was no longer following its program where it should have: “${ln.say || ln.text}”.`, at: st };
+    if (st.type === 'derailed') return { say: st.pcGot === st.pc ? `Where the program says “${ln.say || ln.text}”, it carried out a different instruction: “${disassemble(st.ir)}” instead of “${disassemble(this.program.words[st.pc])}”.` : `So it was in the wrong place. It should have been at the step “${ln.say || ln.text}”, but it was at ${this.line(st.pcGot) ? `“${this.line(st.pcGot).say}”` : `address ${fmt(st.pcGot)}, outside its program`}.`, at: st };
     if (st.type === 'store') {
       const page = a => a >= PAGE && a < PAGE + 0x3f00;
       if (st.otherTick < 0) return { say: st.machine === 'wrong' ? 'It wrote to the page here, which it should never have done.' : 'So it never made the write that should have put ink here.', at: st, bits: [st.should, st.got] };
@@ -86,7 +88,8 @@ export class Teller {
     let title;
     if (e.kind === 'trapped') {
       title = 'Ink is missing here because the machine never got this far.';
-      if (e.loop.frozen) steps.push({ say: 'The machine froze.' });
+      if (e.loop.frozen) steps.push({ say: `This holds the machine still. It has been frozen at the same step, and would stay there forever.` });
+      else if (e.loop.lost) steps.push({ say: `The machine left its program at tick ${fmt(e.loop.left)} and wandered through other memory, treating it as instructions. It had not finished when we stopped it at tick ${fmt(run.ticks)}. The healthy machine finished at ${fmt(run.healthyTicks)}.` });
       else { const l = [...new Set(e.loop.pcs.map(p => this.line(p)?.section || 'memory that is not its program'))]; steps.push({ say: `It was still going round in circles when we stopped it at tick ${fmt(run.ticks)}. The healthy machine finished at ${fmt(run.healthyTicks)}. It was in: ${l.join(', ').toLowerCase()}.` }); }
       tests.push(`Checked by experiment: ${fmt(d.runs)} copies of this machine, each repaired at a different moment. Every one drew this dot correctly, so nothing had ruined it.`);
     } else {
