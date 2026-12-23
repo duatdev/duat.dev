@@ -1,0 +1,10 @@
+{
+  "name": "duat.dev",
+  "private": true,
+  "type": "module",
+  "description": "The Book of Gates: a page drawn by a computer made of NAND gates, which you can break.",
+  "scripts": {
+    "test": "node test/all.mjs",
+    "serve": "node tools/serve.mjs"
+  }
+}
