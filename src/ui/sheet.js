@@ -84,7 +84,10 @@ export class Sheet {
     }
     const mark = (d, w, pad) => { g.strokeStyle = GOLD; g.lineWidth = w; g.strokeRect(d.x * s - pad, d.y * s - pad, s + 2 * pad, s + 2 * pad); };
     if (this.hover && !(this.dot && this.hover.x === this.dot.x && this.hover.y === this.dot.y)) mark(this.hover, Math.max(1, s * .25), s * .5);
-    if (this.dot) mark(this.dot, Math.max(2, s * .5), s * .9);
+    if (this.dot) {
+      const { x, y } = this.dot, w = Math.max(2, Math.round(s * .6)), a = Math.round(s * .8), ring = (pad, c) => { g.fillStyle = c; for (const [X, Y, W, H] of [[-pad, -pad, s + 2 * pad, w], [-pad, s + pad - w, s + 2 * pad, w], [-pad, -pad, w, s + 2 * pad], [s + pad - w, -pad, w, s + 2 * pad]]) g.fillRect(x * s + X, y * s + Y, W, H); };
+      ring(a, '#fff'); ring(a + w, '#0b1a6e'); ring(a + 2 * w, '#fff');
+    }
     return this.fresh.length > 0;
   }
 

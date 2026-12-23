@@ -30,7 +30,8 @@ export class Teller {
     return fmt(signed(v));
   }
 
-  tell(e, run) { return e.kind === 'ink' ? this.ink(e, run) : e.kind === 'blank' ? { title: 'Nothing is here, and nothing should be.', steps: [] } : this.damage(e, run); }
+  tell(e, run) { const told = this.put(e, run); for (const s of told.steps) s.say = s.say.replace(/(\w)'(\w)/g, '$1’$2'); return told; }
+  put(e, run) { return e.kind === 'ink' ? this.ink(e, run) : e.kind === 'blank' ? { title: 'Nothing is here, and nothing should be.', steps: [] } : this.damage(e, run); }
 
   ink(e, run) {
     const out = [], S = k => e.steps.find(s => s.kind === k), font = S('font'), text = S('text'), store = S('store'), slide = S('slide'), spill = S('spill');
@@ -84,6 +85,8 @@ export class Teller {
     if (isInk(what)) return { say: st.got ? st.should ? `${cap(what)} came out wrong.${times}` : `${cap(what)} should have been empty, but it had ink in it.${times}` : `${cap(what)} should have had ink in it, but it came out empty.${times}`, at: st, bits: [st.should, st.got] };
     const a = v(st.should), b = v(st.got);
     if (st.otherTick < 0 || a === b) return { say: `${cap(what)} came out wrong.${times}`, at: st };
+    const pic = /^the picture of (.+)$/, pa = pic.exec(a), pb = pic.exec(b);
+    if (pa && pb) return { say: `The machine should have looked up the picture of ${pa[1]}. It looked up ${pb[1]} instead.${times}`, at: st };
     return { say: `${cap(what)} should have been ${a}, but it was ${b}.${times}`, at: st };
   }
 

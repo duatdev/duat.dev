@@ -44,7 +44,7 @@ textarea { display: block; width: 100%; padding: 9px 12px; border: 1.5px solid v
 .note { margin: 8px 0 0; color: var(--soft); }
 
 .buttons #repair:disabled { visibility: hidden; }
-.next { margin-top: 14px; min-height: 1.45em; }
+.next { margin-top: 14px; min-height: 2.9em; }
 .broken { list-style: none; margin: 0; padding: 0; color: var(--red); font-weight: 700; display: inline; }
 .broken li { display: inline; } .broken li + li::before { content: " "; }
 .broken button { border: 0; background: none; padding: 4px 0; font-weight: 400; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
@@ -93,7 +93,6 @@ textarea { display: block; width: 100%; padding: 9px 12px; border: 1.5px solid v
   form { margin-top: 8px; }
   .chip { position: relative; height: min(112vw, 78svh); }
   .buttons { gap: 8px; flex-wrap: nowrap; } .buttons button { padding: 0 12px 1px; flex: 1 1 auto; }
-  .next { min-height: 2.9em; }
   .bar { flex-direction: column; } .bar p { min-height: 2.9em; }
 }
 @media (prefers-reduced-motion: reduce) { .hit { animation: none; } #thread { transition: none; } }

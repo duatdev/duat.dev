@@ -44,7 +44,7 @@ async function chip(first) {
     const { DieView } = await import('../die/view.js'); view = new DieView($('chip'), cpu, { labels: $('labels') });
     view.onTap = c => { if (c >= 0) toggle(c); }; view.onHover = c => { caption(c); wake(); };
     view.resize(); if (state.run) view.setBroken(state.run.faults); lit = -1; if (window.gates) window.gates.view = view;
-  } catch (e) { console.warn(e); $('chip').hidden = true; $('caption').textContent = 'The chip needs WebGL2, which this browser does not offer. Everything else still works.'; }
+  } catch (e) { console.warn(e); $('chip').hidden = true; $('harm').parentElement.hidden = true; $('caption').textContent = 'The chip needs WebGL2, which this browser does not offer. Everything else still works.'; }
   caption(); wake();
 }
 
@@ -182,7 +182,7 @@ $('repair').onclick = () => { state.broken.forEach(f => view?.heal(f.cell)); sta
 function listBroken() {
   const u = $('broken'), many = state.broken.length > 1; u.replaceChildren(); $('repair').disabled = !state.broken.length;
   for (const f of state.broken) {
-    const li = document.createElement('li'); li.textContent = `${cap(cellName(cpu, f.cell))}, ${cellPlace(cpu, f.cell)}, is stuck at ${f.value}.`;
+    const li = document.createElement('li'); li.textContent = `${cap(cellName(cpu, f.cell))}, ${cellPlace(cpu, f.cell)}, is stuck at\u00a0${f.value}.`;
     if (many) { const k = document.createElement('button'); k.type = 'button'; k.textContent = 'Repair'; k.onclick = () => mend(f.cell); li.append(' ', k); }
     u.append(li);
   }
