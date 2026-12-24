@@ -1,4 +1,4 @@
-// Draws the chip. All 2,785 cells and every wire between them are real; only their positions are chosen here.
+// Draws the chip. All 2,782 cells and every wire between them are real; only their positions are chosen here.
 import { place } from './place.js';
 import { evaluate, readersOf } from '../trace/nets.js';
 import * as glsl from './shaders.js';

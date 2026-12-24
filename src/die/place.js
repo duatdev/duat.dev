@@ -263,7 +263,7 @@ function padsOf(cpu, g) {
   const o = 0.55 * Math.min(g.px, g.slotW / 4), y = g.bottom + 0.42 * g.py;
   cpu.out.adr.forEach((net, b) => pads.push({ net, x: mid(b) - o, y, out: true }));
   cpu.out.wd.forEach((net, b) => pads.push({ net, x: mid(b) + o, y, out: true }));
-  pads.push({ net: cpu.out.we, x: g.stripX(0) + g.mw * 0.4, y, out: true, strip: true }, { net: cpu.out.halt, x: g.stripX(1) + g.mw * 0.4, y, out: true, strip: true });
+  pads.push({ net: cpu.out.we, x: g.stripX(0) + g.mw * 0.4, y, out: true, strip: true });
   return pads;
 }
 

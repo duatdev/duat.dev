@@ -103,7 +103,7 @@ export function buildCPU() {
 
   const ADR = W.slice(0, 15).map(i => N.in('address', i, () => mux(PH, PC[i], S[i])));
   const WE = N.in('decode', -1, () => and(PH, D.sw));
-  const f = freeze(N, { adr: ADR, we: WE, wd: P2, halt: N.in('decode', -1, () => and(PH, D.halt)),
+  const f = freeze(N, { adr: ADR, we: WE, wd: P2,
     sum: S, a: A, b: B, wb: WB, taken, write: D.write });
   // flip-flop order: pc 0-15, ir 16-31, phase 32, r1..r7 33-144
   return f;

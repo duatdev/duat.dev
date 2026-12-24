@@ -52,7 +52,7 @@ check(safe('🐍\u200d'.repeat(200000), 'a long joined emoji') === 200000, 'join
 check(safe('a' + '\u0301'.repeat(200000), 'a letter with endless accents') === 1, 'a letter with endless accents is not one box');
 for (let c = 0; c < 256; c++) check(typeof charOf(c) === 'string', `charOf(${c})`);
 
-const english = 'This page is drawn by a computer made of 2,640 gates. Type over it. Then break a gate, and ask why. All human beings are born free and equal in dignity and rights. They are endowed with reason and conscience and should act towards one another in a spirit of brotherhood.';
+const english = 'This page is drawn by a computer made of 2,637 gates. Type over it. Then break a gate, and ask why. All human beings are born free and equal in dignity and rights. They are endowed with reason and conscience and should act towards one another in a spirit of brotherhood.';
 const inked = encode(english).codes.filter(c => c > 32), average = inked.reduce((n, c) => n + width(c), 0) / inked.length;
 check(average <= 7.6, `the average width is ${average.toFixed(2)} dots`);
 const size = fs.statSync(new URL('../src/font/glyphs.js', import.meta.url)).size;
