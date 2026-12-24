@@ -12,7 +12,7 @@ export function lightSteps(lab, run, e) {
   if (e.kind === 'blank') return e;
   if (e.kind === 'ink') { const rec = e.lane ? run.broken : run.healthy, faults = e.lane ? new Map(run.faults.map(f => [f.cell, f.value])) : null; for (const s of e.steps) s.light = carried(cpu, rec, faults, s); return e; }
   const { right: P, wrong: Q } = e.pair;
-  e.strike.light = { nets: e.strike.differs, values: e.strike.values, cells: e.strike.hit.filter(h => h.path).sort((a, b) => a.path.length - b.path.length)[0]?.path || e.strike.cells };
+  e.strike.light = { nets: e.strike.differs, values: e.strike.values, cells: strikePath(e)?.path || e.strike.cells };
   delete e.strike.differs; delete e.strike.values;
   for (const s of e.short) {
     const tp = s.machine === 'right' ? s.tick : s.otherTick, tq = s.machine === 'right' ? s.otherTick : s.tick;
@@ -23,6 +23,12 @@ export function lightSteps(lab, run, e) {
   return e;
 }
 
+// Of everything the strike reached, the part the next step really depended on, by the shortest way there.
+export function strikePath(e) {
+  const near = l => l.filter(h => h.path).sort((a, b) => a.path.length - b.path.length)[0], { hit } = e.strike, reg = e.viaStrike?.reg, first = e.steps?.[0];
+  const ff = p => hit.filter(h => h.kind === 'ff' && h.name.startsWith(p)), memory = hit.filter(h => h.kind !== 'ff');
+  return (reg && near(ff(`r${reg}.`))) || (first && ['branch', 'derailed'].includes(first.type) && near([...ff('pc'), ...ff('ir')])) || (first?.type === 'store' && near(memory)) || near(hit);
+}
 export const differs = (a, b) => a.map((v, i) => v ^ b[i]);
 const q = (cpu, i) => cpu.cells[cpu.G + i].o, d = (cpu, i) => cpu.cells[cpu.G + i].a, R16 = [...Array(16).keys()];
 

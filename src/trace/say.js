@@ -1,5 +1,6 @@
 // Turns an answer from why.js into plain sentences. Every number quoted here comes from the recording.
 import { PAGE, FONT, TEXT } from '../sim/engine.js';
+import { strikePath } from './light.js';
 import { decode } from './why.js';
 import { cellName, cellPlace } from './names.js';
 import { charOf } from '../font/glyphs.js';
@@ -39,12 +40,13 @@ export class Teller {
     if (last.kind === 'luck') return { title: 'This dot is right, but only by luck.', steps: [
       { say: `At tick ${fmt(last.tick)}, the damage put this ink here. It did not come from any letter.`, at: last },
       { say: `Ink happens to belong in this place, so the dot looks right. It was stored at tick ${fmt(store.tick)}.`, at: store, bits: store.value }] };
-    if (text) out.push({ say: `You typed ${nameOf(text.ch)}. It is character ${text.index + 1} of your text.`, at: text });
+    if (text) out.push({ say: text.ch === 127 ? `You typed a character the machine does not have. It is character ${text.index + 1} of your text.` : `You typed ${nameOf(text.ch)}. It is character ${text.index + 1} of your text.`, at: text });
     if (font) out.push({ say: `${text && font.ch === text.ch ? 'The machine looked up its picture' : `The machine looked up the picture of ${nameOf(font.ch)}`} and read row ${font.row + 1}. The ${nth(font.col + 1)} dot of that row is ink.`, at: font, bits: font.bits });
     if (slide && !spill) out.push({ say: slide.by ? `It slid the row ${plural(slide.by, 'dot')} to the right, to where the pen was.` : 'The pen was already lined up, so the row did not need to move.', at: slide, bits: slide.after });
     if (spill) out.push({ say: 'The letter crosses into the next 16-dot word of the page, so it worked out the part that spills over.', at: spill, bits: spill.after });
     out.push({ say: `It added that ink to what was already on the page and stored it, at tick ${fmt(store.tick)}.`, at: store, bits: store.value });
-    const title = text ? `This dot is part of the ${nameOf(text.ch)} you typed.` : last.kind === 'lost' ? 'This dot came from a value that was never set.' : 'This dot came from memory that is not a letter.';
+    // what was drawn is not always what was typed
+    const box = font?.ch === 127, title = box ? 'This dot is part of the empty box drawn for a character the machine does not have.' : text && font && font.ch !== text.ch ? `You typed ${nameOf(text.ch)}, but the machine drew ${nameOf(font.ch)} here.` : !text && font ? `This dot is part of ${nameOf(font.ch)}, which you did not type.` : text ? `This dot is part of the ${nameOf(text.ch)} you typed.` : last.kind === 'lost' ? 'This dot came from a value that was never set.' : 'This dot came from memory that is not a letter.';
     return { title, steps: out };
   }
 
@@ -53,16 +55,17 @@ export class Teller {
     const s = e.strike, cells = s.cells, many = cells.length > 1, v = run.faults.find(f => f.cell === cells[0]).value;
     const who = many ? `${cells.map(c => cap(cellName(this.cpu, c))).join(' and ')} are broken` : `${cap(cellName(this.cpu, cells[0]))}, ${cellPlace(this.cpu, cells[0])}, is stuck at ${v}`;
     const ffs = s.hit.filter(h => h.kind === 'ff'), reg = [...new Set(ffs.map(h => /^r\d/.exec(h.name)?.[0]).filter(Boolean))];
-    const at = `At tick ${fmt(s.tick)}`, path = s.hit.filter(h => h.path).sort((a, b) => a.path.length - b.path.length)[0], ln = this.line(s.pc);
+    const at = `At tick ${fmt(s.tick)}`, path = strikePath(e), ln = this.line(s.pc);
     const wrongAdr = s.adrShould !== s.adrGot;
     let what;
     if (!s.phase) what = wrongAdr ? `it made the machine fetch its next instruction from address ${fmt(s.adrGot)} instead of ${fmt(s.adrShould)}` : ffs.some(h => h.name.startsWith('ir')) ? 'it damaged an instruction as it was being fetched' : ffs.some(h => h.name.startsWith('pc')) ? 'it damaged the machine’s place in the program' : `it damaged ${reg.length ? `register ${reg.join(', ')}` : 'the machine’s state'} between instructions`;
     else if (s.hit.some(h => h.kind === 'store')) what = 'it changed whether the machine wrote to memory';
-    else if (wrongAdr && decode(s.ir).op === 'sw') what = 'it sent a write to the wrong place';
+    else if (wrongAdr && s.stores[0] && s.stores[1]) what = 'it sent a write to the wrong place';
     else if (s.hit.some(h => h.kind === 'data')) what = 'it changed a value on its way to memory';
-    else if (wrongAdr) what = 'it made the machine read the wrong place in memory';
+    else if (s.misread) what = 'it made the machine read the wrong place in memory';
     else if (ffs.some(h => h.name.startsWith('pc')) && !reg.length) what = 'it sent the machine to the wrong instruction';
-    else what = `it changed a result on its way into register ${reg.join(', ') || '(none)'}`;
+    else if (reg.length) what = `it changed a result on its way into register ${reg.join(', ')}`;
+    else what = 'it upset the order in which the machine does things';
     const doing = ln?.say ? ` The machine was at the step “${ln.say.replace(/\?$/, '')}”.` : '';
     return { say: `${who}. ${at}, ${what}.${doing}`, at: { tick: s.tick, pc: s.pc }, path: path?.path };
   }
@@ -79,6 +82,7 @@ export class Teller {
     if (st.type === 'store') {
       const page = a => a >= PAGE && a < PAGE + 0x3f00;
       if (st.otherTick < 0) return { say: st.machine === 'wrong' ? 'It wrote to the page here, which it should never have done.' : 'So it never made the write that should have put ink here.', at: st, bits: [st.should, st.got] };
+      if (st.addrShould !== st.addrGot && ![st.addrShould, st.addrGot].some(a => a !== null && page(a))) return { say: `It put a note to itself in the wrong place.${times}`, at: st };
       if (st.addrShould !== st.addrGot) return { say: `So the ink was stored in the wrong place: ${st.addrGot === null ? 'somewhere that is not the page' : this.value('the place on the page', st.addrGot, run)}, instead of ${st.addrShould === null ? 'somewhere else' : this.value('the place on the page', st.addrShould, run)}.${times}`, at: st };
       return { say: `${page(st.addrShould) ? 'It stored that on the page' : 'It put that aside for later'}.${times}`, at: st, bits: [st.should, st.got] };
     }
@@ -102,7 +106,7 @@ export class Teller {
     } else {
       title = e.kind === 'extra' ? 'There should be no ink here.' : 'There should be ink here.';
       tests.push(`Checked by experiment: we ran ${fmt(d.runs)} copies of this machine and repaired each at a different moment. Repaired just before tick ${fmt(d.tick)}, this dot comes out right. Repaired one tick later, it comes out wrong.`);
-      if (d.strikes > 1) tests.push(`The broken gate changed what the machine did ${fmt(d.strikes)} times. This was number ${fmt(d.index)}.`);
+      if (d.strikes > 1) tests.push(`${run.faults.length > 1 ? 'The broken gates together' : 'The broken gate'} changed what the machine did ${fmt(d.strikes)} times. This was number ${fmt(d.index)}.`);
       if (d.again) tests.push('The machine later lost its way and started again.');
     }
     return { title, steps, tests };

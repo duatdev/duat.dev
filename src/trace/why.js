@@ -189,7 +189,11 @@ export function strikeDetail(cpu, run, pair, s, cells) {
   const settle = f => { const adr = word(evaluate(cpu, state, 0, f), cpu.out.adr); return { adr, md: memory(adr), v: evaluate(cpu, state, memory(adr), f) }; };
   const bad = settle(faults), good = settle(null), hit = [];
   const differs = n => bad.v[n] !== good.v[n], o = cpu.out;
-  o.adr.forEach((n, bit) => { if (differs(n)) hit.push({ kind: 'address', bit, net: n }); });
+  // The address wires carry the adder's sum on every instruction, but it only matters when memory is really used.
+  // So test it: if other words came back from memory, would anything the machine keeps or writes be different?
+  const kept = v => [...o.wd.map(n => v[o.we] & v[n]), v[o.we], ...Array.from({ length: cpu.F }, (_, i) => v[cpu.cells[cpu.G + i].a])], uses = (r, f) => { const a = kept(r.v), b = kept(evaluate(cpu, state, r.md ^ 0xffff, f)); return a.some((x, i) => x !== b[i]); };
+  const readsGood = uses(good, null), readsBad = uses(bad, faults), matters = readsGood || readsBad || good.v[o.we] || bad.v[o.we];
+  if (matters) o.adr.forEach((n, bit) => { if (differs(n)) hit.push({ kind: 'address', bit, net: n }); });
   if (differs(o.we)) hit.push({ kind: 'store', net: o.we });
   if (bad.v[o.we]) o.wd.forEach((n, bit) => { if (differs(n)) hit.push({ kind: 'data', bit, net: n }); });
   for (let i = 0; i < cpu.F; i++) { const c = cpu.cells[cpu.G + i]; if (differs(c.a)) hit.push({ kind: 'ff', cell: c.id, name: c.name, net: c.a }); }
@@ -198,7 +202,7 @@ export function strikeDetail(cpu, run, pair, s, cells) {
     if (p && (!h.path || p.length < h.path.length - 1)) h.path = [c, ...p];
   }
   return { tick: s, phase: rec.phase(s), pc: rec.phase(s) ? rec.pc(s) - 1 & 0xffff : rec.pc(s), ir: rec.ir(s), cells, hit, values: bad.v, differs: good.v.map((v, i) => v ^ bad.v[i]),
-    adrShould: good.adr, adrGot: bad.adr, mdShould: good.md, mdGot: bad.md };
+    misread: readsGood && readsBad && good.adr !== bad.adr && good.md !== bad.md, stores: [good.v[o.we], bad.v[o.we]], adrShould: good.adr, adrGot: bad.adr, mdShould: good.md, mdGot: bad.md };
 }
 
 // Long chains repeat themselves (one step per letter, one per row). Fold each loop into a single step with a count,
