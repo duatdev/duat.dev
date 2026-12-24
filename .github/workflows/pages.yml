@@ -18,7 +18,7 @@ jobs:
     environment: { name: github-pages, url: "${{ steps.out.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v4
-      - run: mkdir site && cp -r index.html icon.svg src firmware fonts site/
+      - run: mkdir site && cp -r index.html icon.svg share.jpg src firmware fonts site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }

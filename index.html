@@ -4,7 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>The Book of Gates</title>
-<meta name="description" content="Twelve gates, each with a guardian. The window you look at is drawn by a small computer made of 2,637 logic gates, and the only way through is to break it in the right place.">
+<meta name="description" content="Twelve gates, each with a guardian. The page is drawn by a small computer made of 2,637 logic gates, and the only way through is to break it in the right place.">
+<meta property="og:title" content="The Book of Gates">
+<meta property="og:description" content="A page drawn by a computer of 2,637 logic gates. To get through, break it in the right place.">
+<meta property="og:image" content="https://duatdev.github.io/duat.dev/share.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#211f22">
 <link rel="icon" href="icon.svg">
 <link rel="preload" href="fonts/alegreya-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin>
@@ -15,6 +20,8 @@
 <link rel="modulepreload" href="src/stone/layout.js">
 <link rel="modulepreload" href="src/die/place.js">
 <link rel="modulepreload" href="src/ui/flat.js">
+<link rel="modulepreload" href="src/ui/steady.js">
+<link rel="modulepreload" href="src/ui/sound.js">
 <link rel="modulepreload" href="src/stone/stone.js">
 <link rel="modulepreload" href="src/stone/gl.js">
 <link rel="modulepreload" href="src/stone/glsl.js">
@@ -64,6 +71,7 @@
     <button id="on" type="button" aria-label="One step on in time"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
   </div>
   <p id="note" aria-live="polite"></p>
+  <button id="what" type="button">what is this?</button>
   <label id="word" hidden>your word <input id="typed" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"></label>
   <div id="tools">
     <span id="pins" role="img" aria-label="Three pins"></span>
@@ -72,8 +80,23 @@
     <button id="share" type="button" hidden>share</button>
     <button id="help" type="button">help me</button>
   </div>
-  <nav id="hours" aria-label="The twelve gates"></nav>
+  <nav id="hours" aria-label="The twelve gates, and a page for your own words"></nav>
 </footer>
+<dialog id="about" aria-label="What this is">
+  <div id="about-in">
+    <section>
+      <p>Everything above the ledge is drawn by a small computer made of 2,637 NAND gates and 145 one-bit memories. Your browser works out every one of them, and when you break one, the page shows what the machine then does.</p>
+      <p>These things are not made of gates: the machine’s memory and its screen, the clock, the wires your touch comes in on, turning back time, this ledge, and the stone. Stone falls only where the machine drew a wrong dot. The gates behind it are the real ones, but the arrangement is made up, because no such chip was ever built.</p>
+      <p>The clock is slowed so that you can watch, and dots that flicker are held back. In an answer to “why?”, everything after the first step comes from a repaired copy of the machine, run again to compare. A dot can have more than one cause, and you are shown one.</p>
+    </section>
+    <section>
+      <p>The guardians here, and what they say, are invented. The Book of Gates is not. It tells how the sun passes twelve guarded gates in one night.</p>
+      <blockquote id="old"></blockquote>
+      <cite id="old-by"></cite>
+    </section>
+    <p id="about-end"><button id="sound" type="button" aria-pressed="false">turn the sound on</button> <a href="https://github.com/duatdev/duat.dev">how it is made</a> <button id="close" type="button">back to the gate</button></p>
+  </div>
+</dialog>
 <noscript><p class="plain">This page is a computer made of logic gates, worked out in your browser. It needs JavaScript to run.</p></noscript>
 <script type="module" src="src/ui/app.js"></script>
 </body>

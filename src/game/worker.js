@@ -2,7 +2,7 @@
 // really control: it stands still while they look, creeps while they touch, and runs when they let go.
 import { buildCPU } from '../hdl/cpu.js';
 import { evaluate } from '../trace/nets.js';
-import { moduleFor } from '../sim/live.js';
+import { Live, moduleFor } from '../sim/live.js';
 import { compile } from './rom.js';
 import { GATES, WORDS } from './gates.js';
 import { Keeper } from './keeper.js';
@@ -23,7 +23,7 @@ function post(extra = {}) {
   const faults = K.faults, [v, state, md] = wires(faults), ok = faults.length ? evaluate(cpu, state, md) : v, gates = new Uint8Array(cpu.cells.length);
   for (let i = 0; i < gates.length; i++) { const o = cpu.cells[i].o; gates[i] = v[o] | (v[o] !== ok[o]) << 1; }
   const lamps = Uint8Array.from(K.lampCells, c => v[cpu.cells[c].o]), dots = K.dots(), ref = K.fair(dots), b = beats[index], pc = K.live.word(0);
-  sent = clock();
+  sent = clock(); if (ears) setTimeout(hum, 0);
   postMessage({ type: 'state', id, mode, dots, ref, lamps, gates, quiet, typed: K.typed, index, count: beats.length, now: K.now, rate: plan?.rate || 0, open: mode === 'open', pins: pins.map(p => ({ ...p })), pc,
     say: mode === 'still' ? K.gate.letters ? `draw ${LETTERS(b.code)}` : K.program.lines[pc]?.say || '' : '', code: b?.code, at: mode === 'still' && b?.pen !== undefined ? { x: b.pen, y: b.strip * 16 } : null, ...extra }, [dots.buffer, ref.buffer, gates.buffer]);
 }
@@ -70,6 +70,13 @@ function tick() {
   if (t - sent > 15) post(); wake();
 }
 const whole = () => { const a = K.dots(), b = K.right(); for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+// One round of the machine as it now is, lived through on a copy, as a wave: how far on in its program it stands, one sample an instruction.
+let ears = false, heard = '', watched = false;          // watched: the page is ready to show a break
+function hum() {
+  const runs = ['draw', 'held', 'after', 'pinned', 'wander', 'dead', 'lost', 'again'].includes(mode), key = runs ? mode + JSON.stringify(K.faults) : ''; if (!ears || key === heard) return; heard = key; if (!runs) { postMessage({ type: 'hum', wave: null }); return; }
+  const m = new Live(cpu, K.live.rom); m.ram.set(K.live.ram); m.bits = K.live.bits; m.break(K.faults); const n = 11025 * 4, w = new Float32Array(n); let mean = 0; for (let i = 0; i < n; i++) { m.run(2); w[i] = (m.word(0) & 63) / 32 - 1; mean += w[i] / n; }
+  for (let i = 0; i < n; i++) w[i] = (w[i] - mean) * Math.min(1, i / 400, (n - i) / 400); postMessage({ type: 'hum', wave: w }, [w.buffer]);
+}
 const pace = (...l) => instant ? l.map(() => 1) : l;
 
 function open() { mode = 'open'; plan = null; if (!pins.length) good = story.snap(); post(); }
@@ -98,6 +105,8 @@ const act = {
     K.restore(K.begin); go('draw', [1100, 1], () => { still(false); quiet = false; });
   },
   step({ to }) { step(to); },
+  watched() { watched = true; },
+  ears({ on }) { ears = on; heard = ''; if (on) hum(); },
   // The gates that this lamp hangs on right now: flip any one of them for this tick, and the lamp comes out different.
   // Why is the gate open, or why is this dot wrong?
   why({ x, y }) {
@@ -114,10 +123,10 @@ const act = {
     const run = () => {
       if (mode !== 'again' || id !== mine) return; const now = clock(), dt = Math.min(60, now - (last || now)); last = now;
       let left = K.now < jump ? 5e6 : Math.max(2, dt * Math.max(K.round / 1100, (end - jump) / 9000) | 0);
-      while (left > 0 && (K.now < end || k < list.length)) { const to = k < list.length ? list[k].now : end; if (K.now < to) { left -= K.run(Math.min(left, to - K.now)); continue; } if (k < list.length) { if (k === first && !again) { again = true; post(); timer = setTimeout(run, 1100); last = 0; return; } happen(list[k++]); } }
+      while (left > 0 && (K.now < end || k < list.length)) { const to = k < list.length ? list[k].now : end; if (K.now < to) { left -= K.run(Math.min(left, to - K.now)); continue; } if (k < list.length) { if (k === first && !again) { if (!again && !watched && (waited += 60) < 9000) { timer = setTimeout(run, 60); last = 0; return; } again = true; post(); timer = setTimeout(run, 1100); last = 0; return; } happen(list[k++]); } }
       if (K.now < end || k < list.length) { post(); timer = setTimeout(run, 8); return; }
       instant = false; if (pins.length || K.faults.length) { pins = K.faults.slice(); if (K.isOpen()) return open(); const h = K.save(), b = K.look(); K.restore(h); if (K.bolt && b.ok) { mode = 'ajar'; return post(); } if (b.ok) return still(false); return wander(); } go('after', [300, 300], judge);
-    }; let again = false; timer = setTimeout(run, 60);
+    }; let again = false, waited = 0; timer = setTimeout(run, 60);
   },
   under({ j }) {
     if (mode !== 'still') return; const at = K.save(); K.run(1); const F = new Map(pins.map(p => [p.cell, p.value])), state = K.live.bits, l = K.page.lamps[j]; K.restore(at);

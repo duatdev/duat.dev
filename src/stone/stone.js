@@ -51,7 +51,7 @@ export async function createStone(canvas, { chip, view, reduced = false, seed = 
 
   // A phone may take the graphics chip away at any time. The page's own account of the damage survives in memory.
   const lost = e => { e.preventDefault(); gone = true; };
-  const found = async () => { prepare(gl); P = programs(gl, SHADERS); const old = S.page; await boot(S.v); S.page.adopt(old, t); ready = await P; gone = false; };
+  const found = async () => { prepare(gl); P = programs(gl, SHADERS); const old = S.page; await boot(S.v); S.page.adopt(old, t); ready = await P; gone = false; still = false; canvas.dispatchEvent(new Event('stoneback')); };
   canvas.addEventListener('webglcontextlost', lost); canvas.addEventListener('webglcontextrestored', found);
 
   // ---- One frame
