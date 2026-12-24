@@ -10,7 +10,7 @@ import { Keeper, lampCell } from '../src/game/keeper.js';
 import { Story } from '../src/game/story.js';
 const [part = 0, parts = 1, want = 30, more = 0] = process.argv.slice(2).map(Number), cpu = buildCPU(), program = compile(fs.readFileSync(new URL('../firmware/gates.asm', import.meta.url), 'utf8')), K = new Keeper(cpu, program);
 let seed = 4242 + part * 977 + more * 131071; const rnd = n => { seed = Math.imul(seed ^ seed >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((seed ^ seed >>> 12) >>> 0) % n; };
-const settle = r => { for (let i = 0; i < r; i++) if (!K.past(K.L.main, K.round * 2)) return false; return true; }, fails = [], ms = [], n = { machines: 0, dots: 0, bolts: 0, trapped: 0, none: 0, incomplete: 0, own: 0 };
+const settle = r => { for (let i = 0; i < r; i++) if (!K.past(K.L.main, K.round * 2)) return false; return true; }, fails = [], ms = [], n = { machines: 0, dots: 0, bolts: 0, trapped: 0, none: 0, incomplete: 0, own: 0, stores: 0 };
 const bitAt = (log, a, b) => { for (let i = log.length - 2; i >= 0; i -= 2) if (log[i + 1] >>> 16 === a) return log[i + 1] >> b & 1; return 0; };
 function check(a, id, spot) {
   const { e, run, told } = a, { right: { rec: P, log: lp }, wrong: { rec: Q, log: lq } } = e.pair, s = e.strike.tick, was = bitAt(run.logs[0], spot.addr, spot.bit);
@@ -21,6 +21,9 @@ function check(a, id, spot) {
   if (e.viaStrike?.reg) assert.notEqual(P.reg(s + 1, e.viaStrike.reg), Q.reg(s + 1, e.viaStrike.reg), `${id}: r${e.viaStrike.reg} was not changed`);
   for (const st of e.steps) assert.ok(st.otherTick < 0 || st.should !== st.got || st.addrShould !== st.addrGot || st.toShould !== st.toGot || st.type === 'derailed', `${id}: step ${st.type} shows no difference`);
   if (e.kind !== 'trapped') { const z = e.steps.at(-1); assert.equal(z.type, 'store', id); assert.ok([z.addrShould, z.addrGot].includes(spot.addr), `${id}: the chain ends elsewhere`); }
+  if (e.kind !== 'trapped') assert.ok(e.pair.done, `${id}: a repaired copy never came round`);
+  const zones = { 'on the page': a => a >= 0x4000 && a < 0x4000 + K.page.words, 'in the strip': a => a >= 0x6000 && a < 0x6400, 'in his notes': a => a >= 0x7f80, 'in the number': a => a >= 0x7f00 && a < 0x7f10 };
+  told.steps.forEach((z, k) => { const st = e.short[k - 1]; if (!st || st.type !== 'store' || !/^(He|So he) (wrote|put|never wrote)/.test(z.say) || /wrong place/.test(z.say)) return; const a = (st.otherTick < 0 ? st.machine === 'wrong' ? st.addrGot : st.addrShould : st.addrGot) & 0x7fff; n.stores++; for (const [w, f] of Object.entries(zones)) if (z.say.split('It belonged')[0].includes(w)) assert.ok(f(a), `${id}: “${z.say}” but it went to ${a.toString(16)}`); });
   const say = told.steps[0].say, op = P.ir(s) >> 12; if (/read the wrong place in memory/.test(say)) assert.equal(op, OPS.indexOf('lw'), id);
   for (const [, l] of say.matchAll(/into register ([r\d, ]+)/g)) for (const r of l.match(/\d/g)) assert.notEqual(P.reg(s + 1, +r), Q.reg(s + 1, +r), `${id}: r${r} was not changed`);
   if (/to the wrong instruction|place in the program/.test(say)) assert.notEqual(P.pc(s + 1), Q.pc(s + 1), id); assert.ok(!/undefined|NaN|\(none\)|Infinity/.test([told.title, ...told.steps.map(z => z.say), ...told.tests].join()), `${id}: ${told.steps.map(z => z.say).join(' / ')}`);
@@ -41,5 +44,5 @@ while (n.machines < want) {
     if (K.bolt && K.bolt === 1) { const a = S.whyOpen(); if (a) { n.bolts++; check(a, `${id} bolt`, a.run.spot()); } }
   } catch (err) { fails.push(err.code === 'ERR_ASSERTION' ? err.message : `${id} ${err.stack}`); }
 }
-ms.sort((a, b) => a - b); console.log(`whygates ${part}: ${n.own} own solutions explained; ${n.machines} random breaks: ${n.dots} dots and ${n.bolts} bolts explained, ${n.trapped} in trapped machines, ${n.none} with no answer, ${n.incomplete} incomplete; median ${ms[ms.length >> 1]?.toFixed(0)} ms, longest ${ms.at(-1)?.toFixed(0)} ms`);
+ms.sort((a, b) => a - b); console.log(`whygates ${part}: ${n.own} own solutions explained; ${n.machines} random breaks: ${n.dots} dots and ${n.bolts} bolts explained, ${n.trapped} in trapped machines, ${n.none} with no answer, ${n.incomplete} incomplete, ${n.stores} writes named rightly; median ${ms[ms.length >> 1]?.toFixed(0)} ms, longest ${ms.at(-1)?.toFixed(0)} ms`);
 if (fails.length) { console.log(`${fails.length} false answers:\n` + fails.slice(0, 8).join('\n').slice(0, 1800)); process.exitCode = 1; }

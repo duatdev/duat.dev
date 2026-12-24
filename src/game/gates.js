@@ -132,7 +132,7 @@ export const GATES = [
   tell: 'One letter, once. Pins will not help: touch, at the right moment.',
   hints: ['n and l are one lamp apart.',
     'Touch the n of night on the page. Then put out the lamp that l does not have.',
-    'The n is 110 and the l is 108: the lamp worth two.'],
+    'With the n waiting to be drawn, count from the right and put out the sixth lamp.'],
   solve: [{word: 'night', row: 0, bit: 5}],
   lamps: [{ label: 'letter', reg: 4, n: 16 }], stop: { at: 'seek', nth: 0 }, letters: true },
 ];
@@ -143,6 +143,6 @@ export const WORDS = { id: 'words', title: 'Your own words',
     "Theban Mapping Project, Funerary Compositions"],
   orders: 'shut', tool: 'pin', free: true, solve: [], body: '', after: '',
   typed: 'Write your own words here. The machine will draw them. Then break it.', tell: 'Write below. Then pin a lamp, or touch bare stone to pin the gate that stands behind it.',
-  hints: ['Every lamp in the row is one part of the number of the letter about to be drawn. Touch another letter to stop there instead.', 'There are 2,637 gates behind the stone. Most of them, broken for good, stop the machine. Turn back and try another.',
+  hints: ['The lamps are the number of the letter he draws next. Touch another letter to stop there.', 'There are 2,637 gates behind the stone. Most of them, broken for good, stop the machine. Turn back and try another.',
     'Type LIVE and touch the V. There is one lamp that makes the machine write LIFE instead.'],
   lamps: [{ label: 'letter', reg: 4, n: 16 }], stop: { at: 'seek', nth: 0 }, letters: true };

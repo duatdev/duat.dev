@@ -15,7 +15,7 @@ let n = 0, longest = 0;
 for (let k = 0; k < 26; k++) {
   const i = k % PAGES.length, g = PAGES[i], kind = k % 2 ? 'tall' : 'wide'; A.load(g, i, kind); const S = new Story(A);
   for (let j = 0; j < 1 + rnd(5); j++) { const q = rnd(4); A.run(rnd(A.round)); if (q === 0) { const word = WORD[rnd(g.free ? 6 : 1)]; A.type(word); S.add({ word }); } else if (q === 1) { const press = [rnd(200), rnd(150)]; A.press(...press); S.add({ press }); } else { const f = rnd(4) ? [{ cell: rnd(cpu.cells.length), value: rnd(2) }] : []; A.break(f); S.note(f); } if (!rnd(5)) { const m = S.snap(); A.run(3000); A.restore(m); S.back(m); } }
-  A.run(rnd(2 * A.round)); const text = pack({ kind, typed: S.base.typed, base: S.base.now, events: S.events, until: A.now }), s = unpack(decodeURI(encodeURI(text)), cpu.cells.length); assert.ok(s, text); longest = Math.max(longest, text.length);
+  A.run(rnd(2 * A.round)); const text = pack({ kind, typed: S.base.typed, base: S.base.now, events: S.events, until: A.now }), s = unpack(decodeURI(encodeURI(text)), cpu.cells.length); assert.ok(s, text); assert.deepEqual(s.events.map(e => e.word), S.events.map(e => e.word), text); longest = Math.max(longest, text.length);
   B.load(g, i, s.kind, s.typed); B.break([]); play(B, s); assert.deepEqual(B.live.bits, A.live.bits, `${g.id}: ${text}`); assert.deepEqual(B.live.ram, A.live.ram, g.id); S.rounds(); assert.deepEqual(S.replay.m.bits, A.live.bits, g.id); A.break([]); n++;
 }
 for (const bad of ['', '1w', '1w~HAL', '2w~HAL~z1', '1w~HAL~f1_zzzz~z1', '1w~HAL~f-1_1~z1', '1w~%E0%A4%A~f1_1~z1', '1w~HAL~z99999999', 'x'.repeat(5000)]) assert.equal(unpack(bad, cpu.cells.length), null, bad);

@@ -1,8 +1,8 @@
 # The Book of Gates
 
 Twelve gates, each with a guardian, on a page of stone. The page is drawn by a small computer made of 2,637 NAND gates and
-145 flip-flops, worked out tick by tick in your browser. Nothing the guardians ask for can be done by a working machine.
-To get through, break the machine in the right place.
+145 flip-flops, worked out tick by tick in your browser. Eleven of the guardians ask for something a working machine cannot do, and the twelfth
+wants forty thousand knocks. To get through, break the machine in the right place.
 
 It runs at https://duatdev.github.io/duat.dev/ and will live at [duat.dev](https://duat.dev).
 

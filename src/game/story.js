@@ -51,20 +51,23 @@ export class Story {
   ask(round, spot, about) {
     const { K } = this; this.lab ||= new LoopLab({ cpu: K.cpu, program: K.program, maxTicks: 360000 });
     const run = this.lab.run({ ...round, spot, about, keeper: K, widthWords: K.page.cols }); if (!run.ok || this.lab.pixel(run, 0, 0, 0) === this.lab.pixel(run, 1, 0, 0)) return null;
-    const e = this.lab.why(0, 0, run); this.teller ||= new GateTeller({ cpu: K.cpu, program: K.program }); return { e, run, told: this.teller.tell(e, run) };
+    const e = this.lab.why(0, 0, run); if (e.kind !== 'trapped' && e.pair && !e.pair.done) return null;   // a repaired copy ran out of time, so the experiment proves nothing
+    this.teller ||= new GateTeller({ cpu: K.cpu, program: K.program }); return { e, run, told: this.teller.tell(e, run) };
   }
 }
 
 // ---- a link: everything that happened, small enough for an address. The numbers of the gates never change once links exist.
-const B = n => n.toString(36), P = t => parseInt(t, 36), VERSION = '1';
+const E = s => encodeURIComponent(s.toWellFormed ? s.toWellFormed() : s).replaceAll('.', '%2E').replaceAll('~', '%7E').replaceAll('_', '%5F'), B = n => n.toString(36), P = t => parseInt(t, 36), VERSION = '1';
 export function pack({ kind, typed, base, events, until }) { // times are counted from the moment the gate had drawn itself
-  let last = base; const step = now => { const d = B(now - last); last = now; return d; };
-  return [VERSION + (kind === 'wide' ? 'w' : 't'), encodeURIComponent(typed).replaceAll('.', '%2E').replaceAll('~', '%7E'), ...events.map(e => e.faults ? `f${step(e.now)}${e.faults.map(f => `_${B(f.cell * 2 + f.value)}`).join('')}` : e.press ? `p${step(e.now)}_${B(e.press[0])}_${B(e.press[1])}` : `t${step(e.now)}_${encodeURIComponent(e.word).replaceAll('.', '%2E').replaceAll('~', '%7E').replaceAll('_', '%5F')}`), `z${step(until)}`].join('~');
+  let last = base; const step = now => { const d = B(now - last); last = now; return d; }; let old = typed;
+  // a word that begins like the one before it is written as how much of that to keep, and what follows
+  const word = e => { let k = 0; while (k < old.length && old[k] === e.word[k]) k++; if (k && /[\ud800-\udbff]/.test(old[k - 1])) k--; old = e.word; return k > 2 ? `d${step(e.now)}_${B(k)}_${E(e.word.slice(k))}` : `t${step(e.now)}_${E(e.word)}`; };
+  return [VERSION + (kind === 'wide' ? 'w' : 't'), E(typed), ...events.map(e => e.faults ? `f${step(e.now)}${e.faults.map(f => `_${B(f.cell * 2 + f.value)}`).join('')}` : e.press ? `p${step(e.now)}_${B(e.press[0])}_${B(e.press[1])}` : word(e)), `z${step(until)}`].join('~');
 }
 export function unpack(text, cells) { // null if it makes no sense
   try {
-    const [head, typed, ...rest] = text.split('~'); if (head[0] !== VERSION || !'wt'.includes(head[1]) || rest.length < 2 || rest.length > 400) return null; let now = 0, until = -1; const events = [];
-    for (const r of rest) { const [t, ...v] = r.slice(1).split('_'), d = P(t); if (!(d >= 0) || until >= 0) return null; now += d; if (r[0] === 'z') until = now; else if (r[0] === 'f') { const faults = v.map(P).map(x => ({ cell: x >> 1, value: x & 1 })); if (faults.length > 4 || faults.some(f => !(f.cell >= 0 && f.cell < cells))) return null; events.push({ now, faults }); } else if (r[0] === 'p') { const q = v.map(P); if (q.length !== 2 || q.some(x => !(x >= 0 && x < 1000))) return null; events.push({ now, press: q }); } else if (r[0] === 't') events.push({ now, word: decodeURIComponent(v[0] || '').slice(0, 400) }); else return null; }
+    const [head, typed, ...rest] = text.split('~'); if (head[0] !== VERSION || !'wt'.includes(head[1]) || rest.length < 2 || rest.length > 3000) return null; let old = decodeURIComponent(typed).slice(0, 400), now = 0, until = -1; const events = [];
+    for (const r of rest) { const [t, ...v] = r.slice(1).split('_'), d = P(t); if (!(d >= 0) || until >= 0) return null; now += d; if (r[0] === 'z') until = now; else if (r[0] === 'f') { const faults = v.map(P).map(x => ({ cell: x >> 1, value: x & 1 })); if (faults.length > 4 || faults.some(f => !(f.cell >= 0 && f.cell < cells))) return null; events.push({ now, faults }); } else if (r[0] === 'p') { const q = v.map(P); if (q.length !== 2 || q.some(x => !(x >= 0 && x < 1000))) return null; events.push({ now, press: q }); } else if (r[0] === 't' || (r[0] === 'd' && P(v[0]) >= 0)) { old = (r[0] === 'd' ? old.slice(0, P(v[0])) + decodeURIComponent(v[1] || '') : decodeURIComponent(v[0] || '')).slice(0, 400); events.push({ now, word: old }); } else return null; }
     return until < 0 || until > 2e8 ? null : { kind: head[1] === 'w' ? 'wide' : 'tall', typed: decodeURIComponent(typed).slice(0, 400), events, until };
   } catch { return null; }
 }

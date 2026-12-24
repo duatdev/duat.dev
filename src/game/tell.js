@@ -38,7 +38,20 @@ export class GateTeller extends Teller {
   step(st, run) {
     if (st.type === 'store' && st.addrGot === BOLT && st.got && run.about.bolt) return { say: 'So he drew the bolt back.', at: st };
     if (st.type === 'store' && run.about.bolt && (st.addrGot === BOLT || st.addrShould === BOLT)) return { say: 'So he never pushed the bolt home.', at: st };
+    if (st.type === 'store') { const s = this.store(st, run); if (s) return { ...s, at: st, bits: [st.should, st.got] }; }
     return super.step(st, run);
+  }
+  // Which part of memory was written to. He draws a strip aside first, and only then copies it to the page.
+  place(a, run) {
+    a &= 0x7fff; const i = a - AT.PAGE, { page } = run.keeper; if (i >= 0 && i < page.words) return 'page'; if (a >= AT.BUF && a < AT.BUF + 0x400) return 'strip'; if (a >= AT.DIGITS && a < AT.DIGITS + 16) return 'number'; return a >= 0x7f80 ? 'note' : 'nowhere';
+  }
+  store(st, run) {
+    const WHERE = { page: 'on the page', strip: 'in the strip he prepares first', number: 'in the number he was writing', note: 'in his notes to himself', nowhere: 'in a part of memory that nothing uses' }, times = st.times > 1 ? ` This happened ${fmt(st.times)} times, each passing the mistake on.` : '';
+    if (st.otherTick < 0) { const wrong = st.machine === 'wrong', a = wrong ? st.addrGot : st.addrShould; if (a === null) return null; return { say: wrong ? `He wrote something ${WHERE[this.place(a, run)]}, which he should not have done here.` : `So he never wrote what he should have written ${WHERE[this.place(a, run)]}.` }; }
+    if (st.addrShould === null || st.addrGot === null) return null; const p = this.place(st.addrShould, run), q = this.place(st.addrGot, run);
+    if (st.addrShould === st.addrGot) return { say: `He put that ${WHERE[p]}.${times}` };
+    if (p === q) return p === 'page' ? null : { say: `So he put that in the wrong place ${WHERE[p]}.${times}` };
+    return { say: `So he put that ${WHERE[q]}. It belonged ${WHERE[p]}.${times}` };
   }
   damage(e, run) {
     const t = super.damage(e, run); if (!run.about.bolt) return t;

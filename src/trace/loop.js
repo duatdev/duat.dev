@@ -60,5 +60,6 @@ export class LoopLab extends Lab {
     lanes.forEach(l => this.set(sim, run, l, [now[l]])); sim.run(1); lanes.forEach(l => this.set(sim, run, l, [])); this.drive(sim, d.end);
     this.judge(d, ids, lanes, right);
   }
+  pair(run, d) { const p = super.pair(run, d), sim = this.sim(`pair:${run.faults.map(f => f.cell).join()}`); p.done = !!sim.stopped(0) && !!sim.stopped(1); return p; }
   pixel(run, lane, x, y) { return bitOf(run.logs[lane], run, x, y); }
 }

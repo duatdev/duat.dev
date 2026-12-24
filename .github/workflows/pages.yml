@@ -21,6 +21,7 @@ jobs:
       - run: mkdir site && cp -r index.html icon.svg share.jpg src firmware fonts site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
-        with: { path: site }
+        with: { path: site, name: "github-pages-${{ github.run_attempt }}" }
       - id: out
         uses: actions/deploy-pages@v4
+        with: { artifact_name: "github-pages-${{ github.run_attempt }}" }
