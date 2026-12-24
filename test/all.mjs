@@ -4,7 +4,7 @@ import fs from 'node:fs';
 const dir = new URL('.', import.meta.url);
 const skip = new Set(['all.mjs', 'isa.mjs', 'font5x7.mjs']);
 const files = fs.readdirSync(dir).filter(f => f.endsWith('.mjs') && !skip.has(f));
-const jobs = files.flatMap(f => f === 'why.mjs' ? [0, 1, 2, 3, 4].map(p => [f, p, 5, 50]) : f === 'gates.mjs' ? [0, 1, 2, 3].map(p => [f, p, 4]) : [[f]]);
+const jobs = files.flatMap(f => f === 'why.mjs' ? [0, 1, 2, 3, 4].map(p => [f, p, 5, 50]) : f === 'whygates.mjs' ? [0, 1, 2, 3].map(p => [f, p, 4, 14]) : f === 'gates.mjs' ? [0, 1, 2, 3].map(p => [f, p, 4]) : [[f]]);
 const run = ([f, ...args]) => new Promise(res => {
   const t = Date.now(), p = spawn(process.execPath, [new URL(f, dir).pathname.replace(/^\/(\w:)/, '$1'), ...args]);
   let o = ''; p.stdout.on('data', d => { o += d; }); p.stderr.on('data', d => { o += d; });

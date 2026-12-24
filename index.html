@@ -24,6 +24,18 @@
 <link rel="modulepreload" href="src/font/glyphs.js">
 <link rel="modulepreload" href="src/game/picture.js">
 <link rel="modulepreload" href="src/game/keeper.js">
+<link rel="modulepreload" href="src/game/story.js">
+<link rel="modulepreload" href="src/trace/loop.js">
+<link rel="modulepreload" href="src/sim/engine.js">
+<link rel="modulepreload" href="src/sim/record.js">
+<link rel="modulepreload" href="src/trace/lab.js">
+<link rel="modulepreload" href="src/trace/why.js">
+<link rel="modulepreload" href="src/trace/align.js">
+<link rel="modulepreload" href="src/trace/spot.js">
+<link rel="modulepreload" href="src/trace/light.js">
+<link rel="modulepreload" href="src/game/tell.js">
+<link rel="modulepreload" href="src/trace/say.js">
+<link rel="modulepreload" href="src/trace/names.js">
 </head>
 <body>
 <canvas id="flat" aria-hidden="true"></canvas>
@@ -44,7 +56,8 @@
   <label id="word" hidden>your word <input id="typed" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"></label>
   <div id="tools">
     <span id="pins" role="img" aria-label="Three pins"></span>
-    <button id="mend" type="button">turn back time</button>
+    <button id="mend" type="button">turn back</button>
+    <button id="why" type="button" hidden>why?</button>
     <button id="help" type="button">help me</button>
   </div>
   <nav id="hours" aria-label="The twelve gates"></nav>

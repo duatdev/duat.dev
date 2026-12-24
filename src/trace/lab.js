@@ -4,6 +4,7 @@ import { Recording } from '../sim/record.js';
 import { explainInk, explainDifference } from './why.js';
 import { lightSteps } from './light.js';
 import { stateAt, evaluate } from './nets.js';
+import { spotOf, bitOf } from './spot.js';
 
 // Some older browsers can only do 32 machines at a time instead of 128. Same answers, more slowly.
 export const hasSimd = () => WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
@@ -71,12 +72,12 @@ export class Lab {
   // trapped and never got that far. If only the late repairs save it, the machine lost it once and then started over.
   // upTo: only look at strikes before this one, already known to leave the pixel wrong.
   decisive(run, x, y, upTo = 0) {
-    const { cpu } = this, { rom, widthWords, faults } = run, wide = this.wide;
+    const { cpu } = this, { faults } = run, wide = this.wide;
     const ticks = []; for (let t = 0; t < run.ticks; t++) if (run.broken.strike(t)) ticks.push(t);
     if (!ticks.length) return null;
     const ids = faults.map(f => f.cell);
     const sim = this.sim(`heal:${ids.join()}`, () => new Sim(cpu, { simd: this.simd, lanes: this.wide, faultCells: ids }));
-    const addr = y * widthWords + (x >> 4), bit = 15 - (x & 15), want = this.pixel(run, 0, x, y);
+    const at0 = spotOf(run, x, y), addr = at0.addr - PAGE, { bit } = at0, want = this.pixel(run, 0, x, y);
     // Repaired machines need time to finish. One that is lost may have to walk through all of memory (two ticks
     // for each of 65,536 addresses) before it finds the program again, so be patient with any that are still going.
     const end = Math.min(this.maxTicks, run.ticks + 2 * run.healthyTicks + 132000);
@@ -98,19 +99,20 @@ export class Lab {
       hi = k + 1 < at.length ? at[k + 1] : hi; lo = k >= 0 ? at[k] : lo;
     }
     const d = { tick: ticks[hi - 1], index: hi, strikes: ticks.length, runs, end, want, again, cells: ids };
-    if (faults.length > 1) {                           // several broken gates: which of them did it, on that tick, alone?
-      const lanes = faults.map((_, l) => l);
-      sim.reset(rom); sim.clearFaults(); sim.ignoreLanes(lanes.length); sim.wait = lanes;
-      lanes.forEach(l => faults.forEach((f, j) => sim.setFault(j, l, f.value)));
-      const upTo = t => { while (sim.tick < t) sim.run(t - sim.tick); };
-      upTo(d.tick); lanes.forEach(l => faults.forEach((_, j) => { if (j !== l) sim.setFault(j, l, null); }));
-      upTo(d.tick + 1); lanes.forEach(l => sim.setFault(l, l, null));
-      this.drive(sim, end);
-      const guilty = lanes.filter(l => see(l) !== want).map(l => ids[l]);
-      d.runs += lanes.length; d.together = !guilty.length; if (guilty.length) d.cells = guilty;
-    }
+    if (faults.length > 1) this.guilty(sim, run, d, l => see(l) === want);
     return d;
   }
+  // Several broken gates: which of them did it, on that tick, alone?
+  guilty(sim, run, d, right) {
+    const { faults, rom } = run, ids = faults.map(f => f.cell), lanes = faults.map((_, l) => l);
+    sim.reset(rom); sim.clearFaults(); sim.ignoreLanes(lanes.length); sim.wait = lanes;
+    lanes.forEach(l => faults.forEach((f, j) => sim.setFault(j, l, f.value)));
+    const upTo = t => { while (sim.tick < t) sim.run(t - sim.tick); };
+    upTo(d.tick); lanes.forEach(l => faults.forEach((_, j) => { if (j !== l) sim.setFault(j, l, null); }));
+    upTo(d.tick + 1); lanes.forEach(l => sim.setFault(l, l, null));
+    this.drive(sim, d.end); this.judge(d, ids, lanes, right);
+  }
+  judge(d, ids, lanes, right) { const guilty = lanes.filter(l => !right(l)).map(l => ids[l]); d.runs += lanes.length; d.together = !guilty.length; if (guilty.length) d.cells = guilty; }
   // Not every strike matters to a trapped machine. Repair one copy after each of the last strikes and note when
   // each copy finishes: where the finishing time jumps, that strike changed the machine's path. Latest first.
   turning(run, d) {
@@ -150,7 +152,7 @@ export class Lab {
     return { right: { rec: new Recording(data, 2, 0), log: whole(sim.log(0)) }, wrong: { rec: new Recording(data, 2, 1), log: whole(sim.log(1)) }, ticks: sim.tick };
   }
 
-  pixel(run, lane, x, y) { return pageOf(run.logs[lane], run.widthWords, y * run.widthWords + (x >> 4)) >> (15 - (x & 15)) & 1; }
+  pixel(run, lane, x, y) { return bitOf(run.logs[lane], run, x, y); }
 
   why(x, y, run = this.last) { return lightSteps(this, run, this.trace(x, y, run)); }
   trace(x, y, run) {
@@ -167,7 +169,7 @@ export class Lab {
       for (const i of list()) {
         const one = { ...d, tick: d.ticks[i], index: i + 1, cells: run.faults.map(f => f.cell) }, pair = this.pair(run, one);
         // These are two more repair times. If either leaves the pixel wrong, something did ruin it, and we look there.
-        const see = m => pageOf(m.log, run.widthWords, y * run.widthWords + (x >> 4)) >> (15 - (x & 15)) & 1;
+        const see = m => bitOf(m.log, run, x, y);
         const bad = see(pair.right) !== d.want ? i : see(pair.wrong) !== d.want ? i + 1 : 0;
         if (bad) return ruined(this.decisive(run, x, y, bad));
         e = explainDifference(this, run, one, pair, x, y); tests += 2;

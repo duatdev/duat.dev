@@ -10,6 +10,7 @@ import { OPS, FNS } from '../hdl/cpu.js';
 import { FONT, TEXT, PAGE } from '../sim/engine.js';
 import { align, meetingPoints } from './align.js';
 import { stateAt, evaluate, pathThrough, word } from './nets.js';
+import { spotOf } from './spot.js';
 
 export function decode(w) {
   const op = OPS[w >> 12] || 'none', d = w >> 9 & 7, s = w >> 6 & 7, t = w >> 3 & 7, fn = FNS[w & 7];
@@ -39,7 +40,7 @@ function decidingWrite(log, addr, bit) {
 // ---------- a pixel that is as it should be ----------
 // In a broken machine a dot can also be right by accident: the broken gate made ink where ink belongs.
 export function explainInk(lab, run, lane, x, y) {
-  const rec = lane ? run.broken : run.healthy, log = run.logs[lane], bit = 15 - (x & 15), addr = PAGE + y * run.widthWords + (x >> 4);
+  const rec = lane ? run.broken : run.healthy, log = run.logs[lane], { addr, bit } = spotOf(run, x, y);
   const steps = [], w = decidingWrite(log, addr, bit);
   let b = bit, t = w.t, k = decode(rec.ir(t)).d;
   const add = (kind, o) => {
@@ -99,8 +100,8 @@ class Run { // the instructions one machine carried out from the strike onward
 }
 
 export function explainDifference(lab, run, d, pair, x, y) {
-  const s = d.tick, addr = PAGE + y * run.widthWords + (x >> 4), bit = 15 - (x & 15);
-  const P = new Run(pair.right, s), Q = new Run(pair.wrong, s), al = align(P, Q, meetingPoints(lab.program));
+  const s = d.tick, { addr, bit } = spotOf(run, x, y);
+  const P = new Run(pair.right, s), Q = new Run(pair.wrong, s), al = align(P, Q, meetingPoints(run.program || lab.program));
   P.link(Q, al.twinP, al.causeP); Q.link(P, al.twinQ, al.causeQ);
   const inkInWrong = d.want === 0, strike = strikeDetail(lab.cpu, run, pair, s, d.cells);
   const base = { kind: d.trapped ? 'trapped' : inkInWrong ? 'extra' : 'missing', x, y, strike, decisive: d, pair };
@@ -215,4 +216,4 @@ export function collapse(steps) {
   }
   return a;
 }
-const isParking = s => (s.type === 'store' && s.addrShould !== null && (s.addrShould >= 0x7f00 || s.addrGot >= 0x7f00)) || (s.type === 'value' && s.op === 'lw' && [-1, -2].includes((s.ir & 63) << 26 >> 26));
+const isParking = s => (s.type === 'store' && s.addrShould !== null && (s.addrShould >= 0x7f00 || s.addrGot >= 0x7f00)) || (s.type === 'value' && s.op === 'lw' && !(s.ir >> 6 & 7) && (s.ir & 32));

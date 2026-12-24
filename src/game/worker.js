@@ -3,12 +3,14 @@
 import { buildCPU } from '../hdl/cpu.js';
 import { evaluate } from '../trace/nets.js';
 import { moduleFor } from '../sim/live.js';
-import { compile } from './rom.js';
+import { compile, AT } from './rom.js';
 import { GATES } from './gates.js';
 import { Keeper } from './keeper.js';
+import { Story } from './story.js';
 
-const cpu = buildCPU(); let K, mode = 'none', timer = 0, sent = 0, id = 0, queue = [];
+const cpu = buildCPU(); let story, K, mode = 'none', timer = 0, sent = 0, id = 0, queue = [];
 let trying = 0, found = null, index = 0, beats = [], good = null, before = null, pins = [], held = null, t0 = 0, done = 0, plan = null, instant = false, quiet = false, touched = false;
+const fault = list => { K.break(list); story.note(list); };                // break exactly these gates from now on, and remember when
 const clock = () => performance.now();
 const LETTERS = c => c === 32 ? 'a gap' : c > 32 && c < 127 ? `“${String.fromCharCode(c)}”` : 'a sign';
 
@@ -89,13 +91,18 @@ function wander() {
 
 const act = {
   load({ n, kind, typed, fast }) {
-    id++; found = null; trying = 0; clearTimeout(timer); pins = []; held = null; beats = []; index = 0; plan = null; instant = !!fast; K.load(GATES[n], n, kind, typed ?? GATES[n].typed); good = before = K.save(); const { rom, ...page } = K.page; page.cells = K.lampCells;
+    id++; found = null; trying = 0; clearTimeout(timer); pins = []; held = null; beats = []; index = 0; plan = null; instant = !!fast; K.load(GATES[n], n, kind, typed ?? GATES[n].typed); good = before = K.save(); story = new Story(K); const { rom, ...page } = K.page; page.cells = K.lampCells;
     postMessage({ type: 'page', id, n, kind, page, round: K.round }); quiet = true;
     if (instant) { still(false); quiet = false; return; }
     K.restore(K.begin); go('draw', [1100, 1], () => { still(false); quiet = false; });
   },
   step({ to }) { step(to); },
   // The gates that this lamp hangs on right now: flip any one of them for this tick, and the lamp comes out different.
+  // Why is the gate open, or why is this dot wrong?
+  why({ x, y }) {
+    if (!['still', 'open', 'ajar', 'wander', 'dead'].includes(mode)) return; clearTimeout(timer); const a = x === undefined ? story.whyOpen() : story.whyDot(x, y);
+    postMessage({ type: 'answer', id, x, y, answer: a && { title: a.told.title, tests: a.told.tests, steps: a.told.steps.map(s => ({ say: s.say, cells: s.path || s.at?.light?.cells || [] })) } }); if (mode === 'wander') wander();
+  },
   under({ j }) {
     if (mode !== 'still') return; const at = K.save(); K.run(1); const F = new Map(pins.map(p => [p.cell, p.value])), state = K.live.bits, l = K.page.lamps[j]; K.restore(at);
     const a = K.lampCells[j], d = cpu.cells[a].a, v = evaluate(cpu, state, 0, F), list = [];
@@ -123,23 +130,23 @@ const act = {
   },
   hold({ j }) {
     if (K.gate.tool !== 'hold') return;                      // each gate allows one kind of break
-    if (mode === 'held') { K.break(pins); done = 0; } else { if (mode !== 'still') return; before = K.save(); }
-    const l = K.page.lamps[j], cell = K.lampCells[j]; held = { cell, value: K.reg(l.reg) >> l.bit & 1 ^ 1 }; plan = null; mode = 'held'; t0 = clock(); done = 1; touched = true;
+    if (mode === 'held') { K.break(pins); done = 0; } else { if (mode !== 'still') return; before = K.save(); if (!pins.length) story.begin(); }
+    const l = K.page.lamps[j], cell = K.lampCells[j]; held = { cell, value: K.reg(l.reg) >> l.bit & 1 ^ 1 }; story.note([...pins, held]); plan = null; mode = 'held'; t0 = clock(); done = 1; touched = true;
     // the very first tick is worked out here from the same list of gates, because building the fast version takes a moment
     const [v] = wires([...pins, held]); let a = 0, d = 0; cpu.out.adr.forEach((n, i) => { a |= v[n] << i; }); cpu.out.wd.forEach((n, i) => { d |= v[n] << i; }); if (v[cpu.out.we] && a & 0x4000) K.live.ram[a & 0x3fff] = d;
     K.live.bits = Array.from({ length: cpu.F }, (_, i) => v[cpu.cells[cpu.G + i].a]); K.now++; K.faults = [...pins, held]; post(); wake();
   },
-  release() { if (mode !== 'held') return; const short = done < 60; held = null; K.break(pins); go('after', pace(420, 420, 200), judge); if (short && !K.gate.letters) plan.steps = instant ? 0 : 14; },
+  release() { if (mode !== 'held') return; const short = done < 60; held = null; fault(pins); go('after', pace(420, 420, 200), judge); if (short && !K.gate.letters) plan.steps = instant ? 0 : 14; },
   pin({ cell, value }) {
     if (K.gate.tool === 'hold') return;
     if (!['still', 'wander', 'dead', 'pinned', 'open', 'ajar'].includes(mode)) return; trying = 0; const i = pins.findIndex(p => p.cell === cell);
-    if (i >= 0) pins.splice(i, 1); else { if (pins.length > 2) { post({ full: true }); return; } if (value === undefined) { const [v] = wires(pins); value = v[cpu.cells[cell].o] ^ 1; } if (!pins.length) before = good; pins.push({ cell, value }); }
-    clearTimeout(timer); K.break(pins); touched = true;
-    if (!pins.length && !K.bolt) { if (i >= 0 && beats.length === 0) K.restore(good); go('after', pace(500, 400, 300), judge); } else go('pinned', pace(1300, 900, 500, 300), judgePins);
+    if (i >= 0) pins.splice(i, 1); else { if (pins.length > 2) { post({ full: true }); return; } if (value === undefined) { const [v] = wires(pins); value = v[cpu.cells[cell].o] ^ 1; } if (!pins.length) { before = good; story.begin(); } pins.push({ cell, value }); }
+    clearTimeout(timer); touched = true; if (!pins.length && !K.bolt && beats.length === 0) { K.restore(good); story.begin(); } fault(pins);
+    if (!pins.length && !K.bolt) { go('after', pace(500, 400, 300), judge); } else go('pinned', pace(1300, 900, 500, 300), judgePins);
   },
   mend() { if (mode === 'none' || mode === 'draw') return; clearTimeout(timer); id++; pins = []; held = null; K.break([]); K.restore(good); beats = []; if (K.bolt) open(); else still(false); post({ id, mended: true }); },
-  type({ word }) { if (!K || word === K.typed) return; clearTimeout(timer); K.type(word); if (mode === 'open') return post(); quiet = !pins.length; go(pins.length ? 'pinned' : 'after', [60, 60], pins.length ? judgePins : judge); },
-  press({ x, y }) { if (!['still', 'open'].includes(mode)) return; const was = mode; K.press(x, y); quiet = !pins.length; go(pins.length ? 'pinned' : 'after', [60, 60], there => { quiet = false; if (K.gone) { postMessage({ type: 'gone', id, n: K.n }); mode = 'gone'; return; } if (was === 'open') return open(); (pins.length ? judgePins : judge)(there); }); },
+  type({ word }) { if (!K || word === K.typed) return; clearTimeout(timer); K.type(word); story.wrote(Array.from({ length: 32 }, (_, i) => [AT.TYPED + i, K.live.rom[AT.TYPED + i]])); if (mode === 'open') return post(); quiet = !pins.length; go(pins.length ? 'pinned' : 'after', [60, 60], pins.length ? judgePins : judge); },
+  press({ x, y }) { if (!['still', 'open'].includes(mode)) return; const was = mode; K.press(x, y); story.wrote(['px', 'py', 'presses'].map(k => [K.L[k], K.live.rom[K.L[k]]])); quiet = !pins.length; go(pins.length ? 'pinned' : 'after', [60, 60], there => { quiet = false; if (K.gone) { postMessage({ type: 'gone', id, n: K.n }); mode = 'gone'; return; } if (was === 'open') return open(); (pins.length ? judgePins : judge)(there); }); },
 };
 onmessage = ({ data: m }) => {
   if (m.type === 'start') { K = new Keeper(cpu, compile(m.source)); postMessage({ type: 'ready' }); return; }

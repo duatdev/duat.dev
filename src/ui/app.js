@@ -10,7 +10,7 @@ const cpu = buildCPU(), worker = new Worker(new URL('../game/worker.js', import.
 const store = { read() { try { return JSON.parse(localStorage.getItem('gates') || '{}'); } catch { return {}; } }, write(v) { try { localStorage.setItem('gates', JSON.stringify(v)); } catch { /* private window */ } } };
 const kept = { passed: {}, ...store.read() };
 
-const G = { n: 0, view: null, page: null, s: null, marks: null, told: false, stepped: false, hint: 0, chosen: null, under: [], hot: null, finger: null, held: -1, dirty: false, last: '', id: 0 };
+const G = { n: 0, view: null, page: null, s: null, marks: null, told: false, stepped: false, hint: 0, chosen: null, under: [], hot: null, finger: null, held: -1, dirty: false, last: '', id: 0, why: null };
 const flat = createFlat($('flat'), { view: { cssW: innerWidth, cssH: innerHeight, dpr: 1, dot: 4, W: 1, H: 1, ox: 0, oy: 0, w: 1, h: 1, sill: 0 }, reduced: CALM });
 let stone = null; const each = f => { f(flat); if (stone) f(stone); };
 
@@ -27,10 +27,10 @@ function put(el, x, y, w, h) { const d = G.view.dot; Object.assign(el.style, { l
 // ---- Coming to a gate
 const gate = () => GATES[G.n];
 function go(n, { fast = false } = {}) {
-  G.n = n; const g = gate(); Object.assign(G, { page: null, s: null, marks: null, told: false, stepped: false, hint: 0, chosen: null, under: [], hot: null, held: -1, dirty: false });
+  G.n = n; const g = gate(); Object.assign(G, { page: null, s: null, marks: null, told: false, stepped: false, hint: 0, chosen: null, under: [], hot: null, held: -1, dirty: false, why: null });
   history.replaceState({ n }, '', `#${g.id}`); document.title = `${g.title} · The Book of Gates`;
   $('word').hidden = !g.typed; $('sill').classList.toggle('typing', !!g.typed); $('typed').value = g.typed || ''; $('pins').hidden = g.tool === 'hold';
-  look(); each(r => { r.resize(G.view); r.night?.(n / 11); r.points([]); r.dead(false); }); note(''); hours(); tools(); if (g.tool === 'under') stand();
+  look(); each(r => { r.resize(G.view); r.night?.(n / 11); r.points([]); r.dead(false); }); note(''); hours(); tools(); stand();
   send('load', { n, kind: G.view.kind, fast: fast || CALM });
 }
 // Where each gate stands behind the page, for the flat view. The stone works out the same for itself.
@@ -45,7 +45,7 @@ function lampButtons() {
 function note(t, soft = '') { const k = t + soft; if (k === G.last) return; G.last = k; const p = $('note'); p.textContent = ''; if (soft) { const b = document.createElement('b'); b.textContent = soft + ' '; p.append(b); } p.append(t); }
 const upper = s => s[0].toUpperCase() + s.slice(1), dot = s => /[.?!]$/.test(s) ? s : s + '.';
 function speak() {
-  const s = G.s, g = gate(); if (!s) return;
+  const s = G.s, g = gate(); if (!s || G.why) return;
   if (G.keep && s.mode === G.keep) return; G.keep = null;
   if (s.mode === 'draw') return note(G.n || kept.passed.lamp ? '' : 'A machine of 2,637 gates is writing this page. Its clock is slowed so you can watch.');
   if (s.mode === 'still') { if (G.stepped || (G.told && s.pins.length)) return note(dot(upper(s.say)), 'His next step:'); G.told = true; return note(g.tell); }
@@ -64,7 +64,9 @@ function hours() {
 }
 function tools() {
   const s = G.s, still = s?.mode === 'still', p = $('pins'), used = s?.pins.length || 0; if (p.children.length !== 3) p.innerHTML = '<i></i><i></i><i></i>'; [...p.children].forEach((e, i) => { e.className = i < used ? 'out' : ''; }); p.setAttribute('aria-label', `${3 - used} of 3 pins left`);
-  $('back').disabled = !still || s.index <= 0; $('on').disabled = !still || s.index >= s.count - 1; $('mend').disabled = !s || (!used && !['held', 'after', 'wander', 'dead', 'lost'].includes(s.mode)) || s.mode === 'draw';
+  if (G.why?.steps) { $('back').disabled = G.why.i <= 0; $('on').disabled = G.why.i >= G.why.steps.length - 1; } else $('back').disabled = !still || s.index <= 0; $('on').disabled = !still || s.index >= s.count - 1; 
+  const bad = s && (s.mode === 'open' || (['still', 'ajar', 'wander', 'dead'].includes(s.mode) && used)); $('why').hidden = !bad; $('why').textContent = G.why ? 'enough' : 'why?'; $('help').hidden = s?.mode === 'open' || (!!bad && innerWidth < 760);
+  $('mend').disabled = !s || (!used && !['held', 'after', 'wander', 'dead', 'lost'].includes(s.mode)) || s.mode === 'draw';
   $('help').textContent = G.hint > gate().hints.length ? 'help me' : G.hint === gate().hints.length ? 'show me' : G.hint ? 'more help' : 'help me';
 }
 
@@ -76,13 +78,14 @@ worker.onmessage = ({ data: m }) => {
   if (m.type === 'page') { if (m.n !== G.n) return; G.id = m.id; G.page = m.page; lampButtons(); return; }
   if (m.type === 'gone') { const last = G.n === GATES.length - 1; if (!last) go(G.n + 1); else finish(); return; }
   if (m.type === 'under') { G.under = m.list; G.chosen = m.j; note(`${m.list.length} gates decide this lamp right now. Pin one of the shining ones, and it comes out the other way round.`); G.keep = 'still'; paint(); return; }
+  if (m.type === 'answer') { answer(m.answer); return; }
   if (m.type === 'tried') { G.under = m.list; note(m.left ? `Trying them all. ${m.left} to go.` : `${m.all} gates decide this lamp. A pin in ${m.all - m.alive} of them stops him for good. He lives through these ${m.alive}.`); G.keep = 'still'; paint(); wake(); return; }
   if (m.type === 'shown') { G.showing = true; const l = m.j >= 0 ? G.page.lamps[m.j] : (stone || flat).place(m.cell); each(r => r.light(l.x, l.y)); return; }
   if (m.type !== 'state' || !G.page || (m.id !== G.id && !m.mended)) return;
   G.id = m.id; const was = G.s?.mode; G.s = m; if (m.marks !== undefined) G.marks = m.marks;
   if (m.full) { note('All three pins are in. Touch a pinned one to pull it out.'); G.keep = m.mode; }
   each(r => { r.quiet(m.quiet || m.mode === 'draw'); if (was !== m.mode && ['after', 'still'].includes(m.mode)) r.mend(); if (m.mended) r.mend(); r.gates(m.gates); r.page(m.dots, m.ref); r.dead(m.mode === 'dead'); });
-  if (was !== m.mode || m.mode === 'still') { if (m.mode !== 'still' || m.pins.length) { if (was !== m.mode) G.chosen = null, G.under = []; }
+  if (was !== m.mode) G.why = null; if (was !== m.mode || m.mode === 'still') { if (m.mode !== 'still' || m.pins.length) { if (was !== m.mode) G.chosen = null, G.under = []; }
     if (m.mode === 'open' && was !== 'open') { if (!kept.passed[gate().id]) kept.passed[gate().id] = G.showing ? 'shown' : 'own'; store.write(kept); hours(); } if (m.mode === 'open') G.showing = false;
     words(); speak(); tools(); }
   paint(); wake();
@@ -98,9 +101,18 @@ const pinned = j => G.s?.pins.some(p => p.cell === G.page.cells[j]);
 function paint() {
   const s = G.s, p = G.page; if (!s || !p) return; const can = ['still', 'held'].includes(s.mode) || (gate().tool === 'pin' && ['pinned', 'wander', 'dead', 'ajar'].includes(s.mode)), open = s.mode === 'open';
   const lamps = open ? [] : p.lamps.map((l, j) => ({ x: l.x, y: l.y, r: l.r, lit: s.lamps[j], state: G.held === j ? 'held' : pinned(j) ? 'pinned' : can ? 'free' : 'off', hot: G.hot === j || G.chosen === j ? 1 : 0, wrong: s.gates[p.cells[j]] >> 1 & 1 || s.pins.some(q => q.cell === p.cells[j]) ? 1 : 0 }));
-  const points = open ? [] : [...G.under.filter(u => !s.pins.some(q => q.cell === u.cell)).map(u => ({ cell: u.cell, hot: G.hot === `g${u.cell}` ? 1 : 0, state: 'free' })), ...s.pins.filter(q => !p.cells.includes(q.cell)).map(q => ({ cell: q.cell, hot: 0, state: 'pinned' }))];
+  const points = G.why?.steps ? G.why.steps[G.why.i].cells.map(cell => ({ cell, hot: 1, state: 'free' })) : open ? [] : [...G.under.filter(u => !s.pins.some(q => q.cell === u.cell)).map(u => ({ cell: u.cell, hot: G.hot === `g${u.cell}` ? 1 : 0, state: 'free' })), ...s.pins.filter(q => !p.cells.includes(q.cell)).map(q => ({ cell: q.cell, hot: 0, state: 'pinned' }))];
   each(r => { r.lamps(lamps); r.points(points); }); wake(); $('hands').style.cursor = G.hot !== null ? 'pointer' : '';
 }
+
+// ---- Why. An answer is a handful of steps; the arrows walk through them, and the gates that carried the mistake shine at each one.
+function answer(a) {
+  if (!G.why) return; if (!a) { G.why = { ask: true }; note('That one goes back further than the site can trace. Try another wrong dot.'); return tools(); }
+  G.why = { i: 0, steps: [{ say: a.title, cells: [] }, ...a.steps, ...a.tests.map(say => ({ say, cells: [] }))] }; tell();
+}
+function tell() { const w = G.why, s = w.steps[w.i]; note(s.say, w.i ? `${w.i} of ${w.steps.length - 1}.` : 'Why?'); tools(); paint(); }
+function enough() { if (!G.why) return; G.why = null; G.last = ''; speak(); tools(); paint(); }
+$('why').onclick = () => { if (G.why) return enough(); const s = G.s; if (s.mode === 'open') { G.why = {}; note('Living through it again, with every gate watched.'); send('why'); } else { G.why = { ask: true }; note('Touch a dot that is wrong: a black one, or a place where one is missing.'); } tools(); };
 
 // ---- Fingers. Whatever is nearest and close enough is meant.
 function under(x, y) {
@@ -115,8 +127,11 @@ function under(x, y) {
 }
 function seekLamp(e) { const p = toPage(e.clientX, e.clientY); each(r => r.light(p.x, p.y)); wake(); }
 const hands = $('hands');
-function touch(t) {
-  const s = G.s, g = gate(); if (!t || !s) return;
+function touch(t, at = null) {
+  const s = G.s, g = gate(); if (!s) return;
+  if (G.why?.ask) { const x = Math.floor(at.x), y = Math.floor(at.y), v = G.view; let best = null, d = 9; for (let b = y - 8; b <= y + 8; b++) for (let a = x - 8; a <= x + 8; a++) if (a >= 0 && b >= 0 && a < v.w && b < v.h && s.dots[b * v.w + a] !== s.ref[b * v.w + a]) { const e = Math.hypot(a - x, b - y); if (e < d) { d = e; best = [a, b]; } }
+    if (!best) { note('That part of the page is as it should be. Touch a dot that is wrong.'); return; } G.why = {}; note('Living through it again, with every gate watched.'); send('why', { x: best[0], y: best[1] }); return; }
+  if (!t) return; if (G.why) enough();
   if (t.what === 'door') { if (['still', 'open'].includes(s.mode)) send('press', { x: t.x, y: t.y }); return; }
   if (t.what === 'letter') { G.stepped = true; G.under = []; send('step', { to: t.i }); return; }
   if (t.what === 'gate') { mark(); send('pin', { cell: t.cell, value: t.value }); return; }
@@ -126,7 +141,7 @@ function touch(t) {
 }
 const letGo = () => { if (G.held < 0) return; G.held = -1; send('release'); paint(); };
 hands.addEventListener('pointerdown', e => {
-  if (e.button) return; e.preventDefault(); seekLamp(e); document.activeElement?.blur?.(); const t = under(e.clientX, e.clientY); G.finger = e.pointerId; try { hands.setPointerCapture(e.pointerId); } catch { /* gone already */ } touch(t); G.hot = t?.key ?? null; paint();
+  if (e.button) return; e.preventDefault(); seekLamp(e); document.activeElement?.blur?.(); const t = under(e.clientX, e.clientY); G.finger = e.pointerId; try { hands.setPointerCapture(e.pointerId); } catch { /* gone already */ } touch(t, toPage(e.clientX, e.clientY)); G.hot = t?.key ?? null; paint();
 });
 hands.addEventListener('pointermove', e => {
   seekLamp(e); const t = under(e.clientX, e.clientY);
@@ -151,12 +166,12 @@ addEventListener('keydown', e => {
   if (e.target.id === 'typed') { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); return; } if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'Escape') { e.preventDefault(); mend(); } else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1);
 });
-const step = d => { if (G.s?.mode !== 'still') return; G.stepped = true; G.under = []; G.chosen = null; G.keep = null; send('step', { to: G.s.index + d }); };
+const step = d => { if (G.why?.steps) { G.why.i = Math.max(0, Math.min(G.why.steps.length - 1, G.why.i + d)); return tell(); } if (G.s?.mode !== 'still') return; G.stepped = true; G.under = []; G.chosen = null; G.keep = null; send('step', { to: G.s.index + d }); };
 for (const [id, d] of [['back', -1], ['on', 1]]) { let t = 0; const stop = () => { clearTimeout(t); t = 0; }, again = () => { step(d); t = setTimeout(again, 90); }; $(id).addEventListener('pointerdown', e => { if (e.button) return; step(d); t = setTimeout(again, 380); }); for (const n of ['pointerup', 'pointerleave', 'pointercancel']) $(id).addEventListener(n, stop); $(id).addEventListener('click', e => { if (!e.detail) step(d); }); }
 
 // ---- Going back. The browser's own Back button mends as well.
 function mark() { G.keep = null; if (!history.state?.broken) history.pushState({ broken: true, n: G.n }, ''); }
-function mend() { G.under = []; G.chosen = null; G.held = -1; G.stepped = false; send('mend'); if (history.state?.broken) { G.back = true; history.back(); } }
+function mend() { G.why = null; G.under = []; G.chosen = null; G.held = -1; G.stepped = false; send('mend'); if (history.state?.broken) { G.back = true; history.back(); } }
 addEventListener('popstate', () => { if (G.back) { G.back = false; return; } const n = GATES.findIndex(g => g.id === location.hash.slice(1)); if (n >= 0 && n !== G.n) go(n); else send('mend'); });
 addEventListener('hashchange', () => { const n = GATES.findIndex(g => g.id === location.hash.slice(1)); if (n >= 0 && n !== G.n) go(n); });
 $('mend').onclick = mend;
@@ -168,7 +183,7 @@ function finish() { each(r => r.night?.(-1)); note('It is morning. All twelve ga
 // ---- Drawing. Sleeps when nothing moves.
 let ticking = false; function wake() { if (!ticking) { ticking = true; requestAnimationFrame(draw); } }
 function draw(ms) { ticking = false; const more = document.body.classList.contains('stone') ? stone.frame(ms) : flat.frame(ms); if (more) wake(); }
-let sizing = 0; addEventListener('resize', () => { clearTimeout(sizing); sizing = setTimeout(() => { if (document.activeElement === $('typed')) return; const k = G.view?.kind; look(); if (k !== G.view.kind) return go(G.n, { fast: true }); each(r => r.resize(G.view)); if (gate().tool === 'under') stand(); if (G.page) lampButtons(); if (G.s) { each(r => { r.quiet(true); r.page(G.s.dots, G.s.ref); }); paint(); } wake(); }, 150); });
+let sizing = 0; addEventListener('resize', () => { clearTimeout(sizing); sizing = setTimeout(() => { if (document.activeElement === $('typed')) return; const k = G.view?.kind; look(); if (k !== G.view.kind) return go(G.n, { fast: true }); each(r => r.resize(G.view)); stand(); if (G.page) lampButtons(); if (G.s) { each(r => { r.quiet(true); r.page(G.s.dots, G.s.ref); }); paint(); } wake(); }, 150); });
 
 fetch(new URL('../../firmware/gates.asm', import.meta.url)).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(source => send('start', { source })).catch(e => note(`The machine's program did not arrive (${e.message}). Reload to try again.`));
 window.gates = { G, cpu, send, get stone() { return stone; } };

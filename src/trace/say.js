@@ -50,12 +50,13 @@ export class Teller {
     return { title, steps: out };
   }
 
+  who(cells, run) { return cells.length > 1 ? `${cells.map(c => cap(cellName(this.cpu, c))).join(' and ')} are broken` : `${cap(cellName(this.cpu, cells[0]))}, ${cellPlace(this.cpu, cells[0])}, is stuck at ${run.faults.find(f => f.cell === cells[0]).value}`; }
+  when(tick) { return `At tick ${fmt(tick)}`; }
   // the wire the broken gate changed, and what that did
   strike(e, run) {
-    const s = e.strike, cells = s.cells, many = cells.length > 1, v = run.faults.find(f => f.cell === cells[0]).value;
-    const who = many ? `${cells.map(c => cap(cellName(this.cpu, c))).join(' and ')} are broken` : `${cap(cellName(this.cpu, cells[0]))}, ${cellPlace(this.cpu, cells[0])}, is stuck at ${v}`;
+    const s = e.strike, who = this.who(s.cells, run);
     const ffs = s.hit.filter(h => h.kind === 'ff'), reg = [...new Set(ffs.map(h => /^r\d/.exec(h.name)?.[0]).filter(Boolean))];
-    const at = `At tick ${fmt(s.tick)}`, path = strikePath(e), ln = this.line(s.pc);
+    const at = this.when(s.tick), path = strikePath(e), ln = this.line(s.pc);
     const wrongAdr = s.adrShould !== s.adrGot;
     let what;
     if (!s.phase) what = wrongAdr ? `it made the machine fetch its next instruction from address ${fmt(s.adrGot)} instead of ${fmt(s.adrShould)}` : ffs.some(h => h.name.startsWith('ir')) ? 'it damaged an instruction as it was being fetched' : ffs.some(h => h.name.startsWith('pc')) ? 'it damaged the machine’s place in the program' : `it damaged ${reg.length ? `register ${reg.join(', ')}` : 'the machine’s state'} between instructions`;
@@ -105,7 +106,7 @@ export class Teller {
       tests.push(`Checked by experiment: ${fmt(d.runs)} copies of this machine, each repaired at a different moment. Every one drew this dot correctly, so nothing had ruined it.`);
     } else {
       title = e.kind === 'extra' ? 'There should be no ink here.' : 'There should be ink here.';
-      tests.push(`Checked by experiment: we ran ${fmt(d.runs)} copies of this machine and repaired each at a different moment. Repaired just before tick ${fmt(d.tick)}, this dot comes out right. Repaired one tick later, it comes out wrong.`);
+      tests.push(`Checked by experiment: we ran ${d.runs > 1 ? `${fmt(d.runs)} copies of this machine and repaired each at a different moment` : 'this machine again and repaired it'}. Repaired just before tick ${fmt(d.tick)}, this dot comes out right. Repaired one tick later, it comes out wrong.`);
       if (d.strikes > 1) tests.push(`${run.faults.length > 1 ? 'The broken gates together' : 'The broken gate'} changed what the machine did ${fmt(d.strikes)} times. This was number ${fmt(d.index)}.`);
       if (d.again) tests.push('The machine later lost its way and started again.');
     }

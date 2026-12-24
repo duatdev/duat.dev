@@ -20,7 +20,7 @@ canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block
 #sill button { font: inherit; color: var(--chalk); background: none; border: 0; padding: 10px 0; min-height: 44px; cursor: pointer; white-space: nowrap; text-decoration: underline; text-decoration-color: #6c655f; text-decoration-thickness: 1px; text-underline-offset: 5px; }
 #sill button:hover { text-decoration-color: currentColor; } #sill button[disabled] { opacity: .3; cursor: default; } #sill :focus-visible { outline: 2px solid var(--chalk); outline-offset: 3px; }
 #sill #time button { width: 44px; padding: 0; text-decoration: none; } #time svg { width: 24px; height: 24px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-#pins { display: flex; gap: 9px; } #pins[hidden] { display: none; }
+#pins { display: flex; gap: 9px; } #pins[hidden], #sill button[hidden] { display: none; }
 #pins i { width: 9px; height: 26px; background: linear-gradient(90deg, #7d6242, #cdb083 40%, #6d5334); clip-path: polygon(0 0, 100% 0, 100% 22%, 66% 26%, 58% 100%, 42% 100%, 34% 26%, 0 22%); } #pins i.out { opacity: .22; }
 #hours { grid-area: hours; display: flex; gap: 6px; align-self: start; margin: 0; }
 #sill #hours button { flex: 1; min-height: 14px; height: 14px; padding: 0; text-decoration: none; position: relative; } #hours button::after { content: ''; position: absolute; inset: 4px 0 auto; height: 2px; background: #57514c; } #hours button.done::after { background: var(--dim); } #hours button[aria-current]::after { background: var(--chalk); height: 4px; top: 3px; }

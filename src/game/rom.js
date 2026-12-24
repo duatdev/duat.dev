@@ -8,7 +8,7 @@ export const PAGE = 0x4000, BIG = 0x2000;
 export const NOTES = ['band', 'back', 'edge', 'size', 'tiles', 'dest', 'next', 'after', 'bolt', 'knocks', 'seen', 'gone', 'number', 'ajar', 'place', 'wide', 'ret', 'wideopen'];
 const NOTE = Object.fromEntries(NOTES.map((n, i) => [n, -1 - i]));                        // notes to self, from the top of memory down
 export const ram = name => 0x3fff - NOTES.indexOf(name);                                   // where a note is, counted from the start of RAM
-const AT = { NOTHING: 0x380, TYPED: 0x400, NAME: 0x480, TENS: 0x500, NAME2: 0x580, ROWS: 0x600, TEXTS: 0x700, WORDS: 0x780, FONT: 0x1000, PICTURE: 0x2000, SWAP: 0x6000, PAGE, BUF: 0x6000, DIGITS: 0x7f00 };
+export const AT = { NOTHING: 0x380, TYPED: 0x400, NAME: 0x480, TENS: 0x500, NAME2: 0x580, ROWS: 0x600, TEXTS: 0x700, WORDS: 0x780, FONT: 0x1000, PICTURE: 0x2000, SWAP: 0x6000, PAGE, BUF: 0x6000, DIGITS: 0x7f00 };
 export const compile = source => assemble(source, { ...NOTE, ...AT });
 export const SECRET = 128;                                                                 // a sign no key can type is one lamp away from a letter
 export const MAX_WORD = 8;
