@@ -1,6 +1,6 @@
 // The page drawn flat, on an ordinary canvas. It shows while the stone is being made ready, and stands in for it where there is no WebGL2.
 // It answers to the same calls as the stone.
-export function createFlat(canvas, { view, reduced }) {
+export function createFlat(canvas, { view }) {
   const g = canvas.getContext('2d'); let v = view, now = null, ref = null, old = null, since = null, lamps = [], points = [], dirty = true, isQuiet = true, isDead = false, chip = null, light = { x: 120, y: 80 };
   const size = () => { canvas.width = Math.round(v.cssW * v.dpr); canvas.height = Math.round(v.cssH * v.dpr); dirty = true; };
   size();

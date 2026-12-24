@@ -104,5 +104,5 @@ export const GATES = [
 export const WORDS = { id: 'words', title: 'Your own words', orders: 'shut', tool: 'pin', free: true, solve: [], body: '', after: '',
   typed: 'Write your own words here. The machine will draw them. Then break it.', tell: 'Write below. Then pin a lamp, or touch bare stone to pin the gate that stands behind it.',
   hints: ['Every lamp in the row is one part of the number of the letter about to be drawn. Touch another letter to stop there instead.', 'There are 2,637 gates behind the stone. Most of them, broken for good, stop the machine. Turn back and try another.',
-    'Type HAL, touch the H, and look for the one break that makes the machine write IBM.'],
+    'Type LIVE and touch the V. There is one lamp that makes the machine write LIFE instead.'],
   lamps: [{ label: 'letter', reg: 4, n: 16 }], stop: { at: 'seek', nth: 0 }, letters: true };

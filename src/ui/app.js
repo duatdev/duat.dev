@@ -13,7 +13,20 @@ const kept = { passed: {}, ...store.read() };
 
 const G = { n: 0, view: null, page: null, s: null, marks: null, told: false, stepped: false, hint: 0, chosen: null, under: [], hot: null, finger: null, held: -1, dirty: false, last: '', id: 0, why: null };
 const flat = createFlat($('flat'), { view: { cssW: innerWidth, cssH: innerHeight, dpr: 1, dot: 4, W: 1, H: 1, ox: 0, oy: 0, w: 1, h: 1, sill: 0 }, reduced: CALM });
-let stone = null; const each = f => { f(flat); if (stone) f(stone); };
+let stone = null, carving = false; const noStone = new URLSearchParams(location.search).has('flat');
+// The stone takes a second or two to cut. Until then, and wherever there is no WebGL2, the flat page is the page.
+async function carve() {
+  if (carving || noStone) return; carving = true;
+  try {
+    const { createStone } = await import('../stone/stone.js'), v = G.view, s = await createStone($('stone'), { chip: cpu, view: lower(v), reduced: CALM }); if (v !== G.view) await s.resize(lower(G.view));
+    const now = G.s; s.night(night()); s.quiet(true); if (now && now.dots.length === G.view.w * G.view.h) { s.page(now.dots, now.ref); s.gates(now.gates); } s.frame(performance.now()); stone = s; if (now) { s.quiet(now.quiet || now.mode === 'draw'); s.dead(now.mode === 'dead'); }
+    document.body.classList.add('stone'); paint(); wake();
+  } catch (e) { console.warn('No stone here, so the page stays flat:', e.message); }
+}
+// The stone's ledge is seen from slightly above, so its edge covers a little more than the flat one. Set it lower, or it cuts the last line.
+const lower = v => ({ ...v, sill: v.sill - 2.4 }), fit = () => { flat.resize(G.view); stone?.resize(lower(G.view)); };
+const night = () => PAGES[G.n].free ? -1 : G.n / 11;
+const each = f => { f(flat); if (stone) f(stone); };
 
 // ---- The shape of the window
 const kindNow = () => innerWidth >= innerHeight * 1.05 ? 'wide' : 'tall';
@@ -31,7 +44,7 @@ function go(n, { fast = false, story = null } = {}) {
   G.n = n; const g = gate(); Object.assign(G, { page: null, s: null, marks: null, told: false, stepped: false, hint: 0, chosen: null, under: [], hot: null, held: -1, dirty: false, why: null });
   if (!story) history.replaceState({ n }, '', `#${g.id}`); document.title = `${g.title} · The Book of Gates`;
   $('word').hidden = !g.typed; $('sill').classList.toggle('typing', !!g.typed); $('sill').classList.toggle('own', !!g.free); $('typed').maxLength = g.free ? 400 : 8; $('typed').value = g.typed || ''; if (g.free && kept.words !== undefined && !story) $('typed').value = kept.words; $('pins').hidden = g.tool === 'hold';
-  look(); each(r => { r.resize(G.view); r.night?.(g.free ? -1 : n / 11); r.points([]); r.dead(false); }); note(''); hours(); tools(); stand();
+  look(); fit(); each(r => { r.clear(); r.quiet(true); r.night(night()); r.points([]); r.dead(false); }); note(''); hours(); tools(); stand();
   if (story) { G.story = true; send('again', { n, text: story }); } else send('load', { n, kind: G.view.kind, fast: fast || CALM || !!g.free, typed: g.free ? $('typed').value : undefined });
 }
 // Where each gate stands behind the page, for the flat view. The stone works out the same for itself.
@@ -79,17 +92,18 @@ worker.onmessage = ({ data: m }) => {
   if (m.type === 'nolink') { const { n } = here(); go(Math.max(0, n)); note('That link is not complete, so here is the page as it was before.'); G.keep = 'draw'; return; }
   if (m.type === 'link') { share(m.text); return; }
   if (m.type === 'error') { console.error(m.what); return; }
-  if (m.type === 'page') { if (m.n !== G.n) return; G.id = m.id; if (G.story && m.kind !== G.view.kind) { look(m.kind); each(r => r.resize(G.view)); stand(); } if (G.story && $('typed').value !== m.typed) $('typed').value = m.typed; G.page = m.page; lampButtons(); return; }
+  if (m.type === 'page') { if (m.n !== G.n) return; G.id = m.id; if (G.story && m.kind !== G.view.kind) { look(m.kind); fit(); stand(); } if (G.story && $('typed').value !== m.typed) $('typed').value = m.typed; G.page = m.page; lampButtons(); return; }
   if (m.type === 'gone') { const last = G.n === GATES.length - 1; if (!last) go(G.n + 1); else { finish(); setTimeout(() => go(LAST), 5200); } return; }
   if (m.type === 'under') { G.under = m.list; G.chosen = m.j; note(`${m.list.length} gates decide this lamp right now. Pin one of the shining ones, and it comes out the other way round.`); G.keep = 'still'; paint(); return; }
   if (m.type === 'answer') { answer(m.answer); return; }
   if (m.type === 'tried') { G.under = m.list; note(m.left ? `Trying them all. ${m.left} to go.` : `${m.all} gates decide this lamp. A pin in ${m.all - m.alive} of them stops him for good. He lives through these ${m.alive}.`); G.keep = 'still'; paint(); wake(); return; }
   if (m.type === 'shown') { G.showing = true; const l = m.j >= 0 ? G.page.lamps[m.j] : (stone || flat).place(m.cell); each(r => r.light(l.x, l.y)); return; }
+  if (m.type === 'state' && m.mode === 'still') carve();
   if (m.type !== 'state' || !G.page || (m.id !== G.id && !m.mended)) return;
   if (G.story && $('typed').value !== m.typed && document.activeElement !== $('typed')) $('typed').value = m.typed;
   G.id = m.id; const was = G.s?.mode; G.s = m; if (m.marks !== undefined) G.marks = m.marks;
   if (m.full) { note('All three pins are in. Touch a pinned one to pull it out.'); G.keep = m.mode; }
-  each(r => { r.quiet(m.quiet || m.mode === 'draw'); if (was !== m.mode && ['after', 'still'].includes(m.mode)) r.mend(); if (m.mended) r.mend(); r.gates(m.gates); r.page(m.dots, m.ref); r.dead(m.mode === 'dead'); });
+  each(r => { r.quiet(m.quiet || m.mode === 'draw'); if (was !== m.mode && ['after', 'still'].includes(m.mode) && !m.pins.length) r.mend(); if (m.mended) r.mend(); r.gates(m.gates); r.page(m.dots, m.ref); r.dead(m.mode === 'dead'); });
   if (was !== m.mode) G.why = null; if (was !== m.mode || m.mode === 'still') { if (m.mode !== 'still' || m.pins.length) { if (was !== m.mode) G.chosen = null, G.under = []; }
     if (m.mode === 'open' && was !== 'open' && !G.story) { if (!kept.passed[gate().id]) kept.passed[gate().id] = G.showing ? 'shown' : 'own'; store.write(kept); hours(); } if (m.mode === 'open') G.showing = false;
     words(); speak(); tools(); }
@@ -141,11 +155,12 @@ function touch(t, at = null) {
   if (!t) return; if (G.why) enough();
   if (t.what === 'door') { if (['still', 'open'].includes(s.mode)) send('press', { x: t.x, y: t.y }); return; }
   if (t.what === 'letter') { G.stepped = true; G.under = []; send('step', { to: t.i }); return; }
-  if (t.what === 'gate') { mark(); send('pin', { cell: t.cell, value: t.value }); return; }
+  if (t.what === 'gate') { mark(); hit((stone || flat).place(t.cell)); send('pin', { cell: t.cell, value: t.value }); return; }
   if (g.tool === 'under') { send('under', { j: t.j }); return; }
-  if (g.tool === 'pin') { mark(); send('pin', { cell: G.page.cells[t.j] }); return; }
-  if (s.mode === 'still' || s.mode === 'held') { mark(); G.held = t.j; const l = G.page.lamps[t.j]; if (stone && !CALM) stone.strike(l.x, l.y, .8); send('hold', { j: t.j }); }
+  if (g.tool === 'pin') { mark(); hit(G.page.lamps[t.j]); send('pin', { cell: G.page.cells[t.j] }); return; }
+  if (s.mode === 'still' || s.mode === 'held') { mark(); G.held = t.j; hit(G.page.lamps[t.j]); send('hold', { j: t.j }); }
 }
+const hit = p => { if (stone && !CALM) stone.strike(p.x, p.y, .8); };
 const letGo = () => { if (G.held < 0) return; G.held = -1; send('release'); paint(); };
 hands.addEventListener('pointerdown', e => {
   if (e.button) return; e.preventDefault(); seekLamp(e); document.activeElement?.blur?.(); const t = under(e.clientX, e.clientY); G.finger = e.pointerId; try { hands.setPointerCapture(e.pointerId); } catch { /* gone already */ } touch(t, toPage(e.clientX, e.clientY)); G.hot = t?.key ?? null; paint();
@@ -197,9 +212,14 @@ async function share(text) {
 function finish() { each(r => r.night?.(-1)); note('It is morning. All twelve gates are behind you.'); G.keep = 'gone'; }
 
 // ---- Drawing. Sleeps when nothing moves.
-let ticking = false; function wake() { if (!ticking) { ticking = true; requestAnimationFrame(draw); } }
-function draw(ms) { ticking = false; const more = document.body.classList.contains('stone') ? stone.frame(ms) : flat.frame(ms); if (more) wake(); }
-let sizing = 0; addEventListener('resize', () => { clearTimeout(sizing); sizing = setTimeout(() => { if (document.activeElement === $('typed')) return; const k = G.view?.kind; look(); if (k !== G.view.kind) return go(G.n, { fast: true }); each(r => r.resize(G.view)); stand(); if (G.page) lampButtons(); if (G.s) { each(r => { r.quiet(true); r.page(G.s.dots, G.s.ref); }); paint(); } wake(); }, 150); });
+// When only the lamp is drifting, thirty frames a second are enough, and after a while with nobody there it stops to save the battery.
+let ticking = false, seen = performance.now(); function wake() { seen = performance.now(); if (!ticking) { ticking = true; requestAnimationFrame(draw); } }
+function draw(ms) {
+  ticking = false; if (!stone) { if (flat.frame(ms)) wake(); return; }
+  const busy = stone.frame(ms); if (busy) { ticking = true; requestAnimationFrame(draw); } else if (!CALM && ms - seen < 45000 && !document.hidden) { ticking = true; setTimeout(() => requestAnimationFrame(draw), 22); }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+let sizing = 0; addEventListener('resize', () => { clearTimeout(sizing); sizing = setTimeout(() => { if (!G.view || document.activeElement === $('typed')) return; const k = G.view.kind; look(); if (k !== G.view.kind) return go(G.n, { fast: true }); fit(); stand(); if (G.page) lampButtons(); if (G.s) { each(r => { r.quiet(true); r.page(G.s.dots, G.s.ref); }); paint(); } wake(); }, 150); });
 
 fetch(new URL('../../firmware/gates.asm', import.meta.url)).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(source => send('start', { source })).catch(e => note(`The machine's program did not arrive (${e.message}). Reload to try again.`));
 window.gates = { G, cpu, send, get stone() { return stone; } };
