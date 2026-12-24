@@ -10,7 +10,7 @@ import { Story, pack, unpack } from './story.js';
 
 const cpu = buildCPU(); let story, K, mode = 'none', timer = 0, sent = 0, id = 0, queue = [];
 let trying = 0, found = null, index = 0, beats = [], good = null, before = null, pins = [], held = null, t0 = 0, done = 0, plan = null, instant = false, quiet = false, touched = false;
-const PAGES = [...GATES, WORDS], back = m => { K.restore(m); story.back(m); };
+const PAGES = [...GATES, WORDS], back = m => { K.restore(m); return story.back(m); };
 const fault = list => { K.break(list); story.note(list); };                // break exactly these gates from now on, and remember when
 const clock = () => performance.now();
 const LETTERS = c => c === 32 ? 'a gap' : c > 32 && c < 127 ? `“${String.fromCharCode(c)}”` : 'a sign';
@@ -101,6 +101,8 @@ function wander() {
   post(); clearTimeout(timer); timer = setTimeout(on, 30);
 }
 
+function fresh(word) { K.load(K.gate, K.n, K.kind, word); story = new Story(K); good = before = story.snap(); beats = []; index = 0; quiet = true; still(false); quiet = false; }
+
 const act = {
   load({ n, kind, typed, fast }) {
     id++; found = null; trying = 0; clearTimeout(timer); pins = []; held = null; beats = []; index = 0; plan = null; instant = !!fast; K.load(PAGES[n], n, kind, typed ?? PAGES[n].typed); story = new Story(K); good = before = story.snap(); const { rom, ...page } = K.page; page.cells = K.lampCells;
@@ -183,11 +185,11 @@ const act = {
     clearTimeout(timer); touched = true; if (!pins.length && !K.bolt && beats.length === 0) back(good); fault(pins);
     if (!pins.length && !K.bolt) { go('after', pace(500, 400, 300), judge); } else go('pinned', pace(1300, 900, 500, 300), judgePins);
   },
-  mend() { if (mode === 'none' || mode === 'draw') return; clearTimeout(timer); id++; pins = []; held = null; K.break([]); back(good); beats = []; if (K.bolt) open(); else still(false); post({ id, mended: true }); },
+  mend() { if (mode === 'none' || mode === 'draw') return; clearTimeout(timer); id++; pins = []; held = null; K.break([]); const old = back(good); beats = []; if (old && K.gate.free) fresh(K.typed); else if (old) { mode = 'after'; quiet = true; post({ mended: true }); go('after', [60, 60, 60], judge); return; } else if (K.bolt) open(); else still(false); post({ id, mended: true }); },
   type({ word }) {
     if (!K || word === K.typed || mode === 'gone') return; clearTimeout(timer); trying = 0;
     // On the visitor's own page nothing is remembered of the words before these, so a link holds only what was there when it was broken.
-    if (K.gate.free && !pins.length && ['still', 'draw'].includes(mode)) { K.load(K.gate, K.n, K.kind, word); story = new Story(K); good = before = story.snap(); beats = []; index = 0; quiet = true; still(false); quiet = false; return; }
+    if (K.gate.free && !pins.length && ['still', 'draw'].includes(mode)) return fresh(word);
     K.type(word); story.add({ word }); quiet = !pins.length; go(pins.length ? 'pinned' : 'after', [60, 60, 60], pins.length ? judgePins : judge);   // a new number is on the page after three rounds
   },
   press({ x, y }) { if (!['still', 'open'].includes(mode)) return; const was = mode; K.press(x, y); story.add({ press: [x, y] }); quiet = !pins.length; go(pins.length ? 'pinned' : 'after', [60, 60, 60], there => { quiet = false; if (K.gone) { postMessage({ type: 'gone', id, n: K.n }); mode = 'gone'; return; } if (was === 'open') return open(); (pins.length ? judgePins : judge)(there); }); },

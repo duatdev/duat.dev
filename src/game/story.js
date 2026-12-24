@@ -18,7 +18,7 @@ export class Story {
   snap() { return { ...this.K.save(), mark: this.events.length }; }
   back(m) {
     const { K } = this; this.events = m.mark === undefined ? this.events.filter(e => e.now <= m.now) : this.events.slice(0, m.mark); const word = this.events.findLast(e => e.word !== undefined)?.word ?? this.base.typed;
-    K.live.rom[K.L.presses] = this.base.rom[K.L.presses] + this.events.filter(e => e.press).length; if (word !== K.typed) this.add({ word: K.typed });
+    K.live.rom[K.L.presses] = this.base.rom[K.L.presses] + this.events.filter(e => e.press).length; if (word === K.typed) return false; this.add({ word: K.typed }); return true;      // true: the page still shows the word from before
   }
   get broke() { return this.events.some(e => e.faults?.length); }
 

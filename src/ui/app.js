@@ -114,7 +114,7 @@ worker.onmessage = ({ data: m }) => {
   if (m.type === 'answer') { answer(m.answer); return; }
   if (m.type === 'tried') { G.under = m.list; note(m.left ? 'Trying them all, one after another. The ones that stop him go out.' : `${m.all} gates decide this lamp. A pin in ${m.all - m.alive} of them stops him. He lives through these ${m.alive}.`); if (!m.left) pointButtons(); G.keep = 'still'; paint(); wake(); return; }
   if (m.type === 'shown') { G.showing = true; const l = m.j >= 0 ? G.page.lamps[m.j] : (stone || flat).place(m.cell); each(r => r.light(l.x, l.y)); return; }
-  if (m.type === 'state' && m.mode === 'still') carve();
+  if (m.type === 'state' && m.id === G.id) requestAnimationFrame(() => carve());      // as soon as the first ink is on the page
   if (m.type !== 'state' || !G.page || (m.id !== G.id && !m.mended)) return;
   if (G.story && $('typed').value !== m.typed && document.activeElement !== $('typed')) $('typed').value = m.typed;
   G.id = m.id; const was = G.s?.mode, hush = G.s?.quiet; G.s = m; if (m.mended && !G.story && G.view.kind !== kindNow()) return go(G.n, { fast: true }); glow(lampRest.take(m.lamps, NONE.subarray(0, m.lamps.length), performance.now())); show(steady.take(m.dots, m.ref, performance.now())); if (m.marks !== undefined) G.marks = m.marks;
