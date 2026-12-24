@@ -1,0 +1,33 @@
+@font-face { font-family: Alegreya; font-style: italic; font-weight: 400; font-display: swap; src: url(../../fonts/alegreya-latin-400-italic.woff2) format('woff2'); }
+@font-face { font-family: Alegreya; font-style: normal; font-weight: 500; font-display: swap; src: url(../../fonts/alegreya-latin-500-normal.woff2) format('woff2'); }
+:root { --ledge: #211f22; --chalk: #e9e4da; --dim: #a9a29a; --sill: 96px; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #d9d8d5; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+body { font: italic 400 21px/1.25 Alegreya, Georgia, serif; color: var(--chalk); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+canvas { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; }
+#stone { opacity: 0; transition: opacity .7s; } body.stone #stone { opacity: 1; }
+#hands { position: fixed; inset: 0 0 var(--sill); touch-action: none; cursor: default; }
+/* What the machine draws can break. These cannot: they lie still, unseen, over the places where it draws them. */
+#hands button { position: absolute; margin: 0; padding: 0; border: 0; background: none; color: transparent; font-size: 0; border-radius: 50%; touch-action: none; cursor: pointer; }
+#hands #door { border-radius: 2px; }
+#hands button:focus-visible { outline: 3px solid #151316; outline-offset: 3px; box-shadow: 0 0 0 3px #fff; }
+.heard { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: pre-wrap; }
+#sill { position: fixed; inset: auto 0 0; height: var(--sill); padding: 0 max(28px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(28px, env(safe-area-inset-left)); display: grid; grid-template: "time note word tools" 1fr "hours hours hours hours" 14px / auto 1fr auto auto; align-items: center; column-gap: 24px; }
+#time { grid-area: time; display: flex; } #note { grid-area: note; margin: 0; max-width: 58ch; text-wrap: pretty; } #note b { font-weight: 400; color: var(--dim); }
+#word { grid-area: word; color: var(--dim); white-space: nowrap; } #word[hidden] { display: none; }
+#typed { font: 500 21px/1 Alegreya, Georgia, serif; width: 6.2em; padding: 6px 2px; margin-left: 8px; color: var(--chalk); background: none; border: 0; border-bottom: 2px solid var(--dim); border-radius: 0; text-transform: uppercase; user-select: text; -webkit-user-select: text; }
+#tools { grid-area: tools; display: flex; align-items: center; gap: 22px; }
+#sill button { font: inherit; color: var(--chalk); background: none; border: 0; padding: 10px 0; min-height: 44px; cursor: pointer; white-space: nowrap; text-decoration: underline; text-decoration-color: #6c655f; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+#sill button:hover { text-decoration-color: currentColor; } #sill button[disabled] { opacity: .3; cursor: default; } #sill :focus-visible { outline: 2px solid var(--chalk); outline-offset: 3px; }
+#sill #time button { width: 44px; padding: 0; text-decoration: none; } #time svg { width: 24px; height: 24px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#pins { display: flex; gap: 9px; } #pins[hidden] { display: none; }
+#pins i { width: 9px; height: 26px; background: linear-gradient(90deg, #7d6242, #cdb083 40%, #6d5334); clip-path: polygon(0 0, 100% 0, 100% 22%, 66% 26%, 58% 100%, 42% 100%, 34% 26%, 0 22%); } #pins i.out { opacity: .22; }
+#hours { grid-area: hours; display: flex; gap: 6px; align-self: start; margin: 0; }
+#sill #hours button { flex: 1; min-height: 14px; height: 14px; padding: 0; text-decoration: none; position: relative; } #hours button::after { content: ''; position: absolute; inset: 4px 0 auto; height: 2px; background: #57514c; } #hours button.done::after { background: var(--dim); } #hours button[aria-current]::after { background: var(--chalk); height: 4px; top: 3px; }
+.plain { position: fixed; inset: 20% 10%; color: #211f22; }
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  body { font-size: 19px; line-height: 1.2; } :root { --sill: 172px; }
+  #sill { padding-inline: 14px; grid-template: "note note" 1fr "time tools" 50px "hours hours" 24px / auto 1fr; column-gap: 8px; } #sill.typing { grid-template: "note note" 1fr "word word" 40px "time tools" 46px "hours hours" 20px / auto 1fr; }
+  #note { align-self: center; } #tools { justify-content: flex-end; gap: 18px; } #hours { gap: 4px; } #sill #hours button { min-height: 24px; height: 24px; }
+}
+@media (prefers-reduced-motion: reduce) { #stone { transition: none; } }

@@ -12,8 +12,8 @@ import { ROM_WORDS, RAM_WORDS } from './codegen.js';
 const leb = (o, n) => { n >>>= 0; do { let b = n & 127; n >>>= 7; if (n) b |= 128; o.push(b); } while (n); };
 const sleb = (o, n) => { for (;;) { const b = n & 127; n >>= 7; if ((n === 0 && !(b & 64)) || (n === -1 && (b & 64))) { o.push(b); return; } o.push(b | 128); } };
 
-// Memory: the flip-flops as ten words, then ROM, then RAM.
-const PHASE_AT = 524, STATE_AT = 528, MEM_AT = 1024;
+// Memory: where to stop, the flip-flops as ten words, then ROM, then RAM.
+const STOP_AT = 520, PHASE_AT = 524, STATE_AT = 528, MEM_AT = 1024;
 const STATE = 9;                                        // pc, ir, r1..r7
 const PHASE_FF = 32;                                    // flip-flop number of the phase wire
 const COLUMNS = [...Array(16).keys()];
@@ -29,9 +29,10 @@ export function generateLive(cpu, faults = []) {
   const AND = () => c.push(0x71), OR = () => c.push(0x72), XOR = () => c.push(0x73);
   const SHL = n => { if (n) { i32c(n); c.push(0x74); } }, SHR = n => { if (n) { i32c(n); c.push(0x76); } }, SAR = n => { i32c(n); c.push(0x75); };
   const load = (at, l) => { i32c(0); c.push(0x28, 2); leb(c, at); set(l); }, store = (at, l) => { i32c(0); get(l); c.push(0x36, 2); leb(c, at); };
-  // locals: 0 ticks to run, 1 ticks done, 2 phase, 3..11 the state words, 12 the word read from memory, then results
-  const PHASE = 2, WORDS = 3, READ = 12;
-  let locals = 13;
+  // locals: 0 ticks to run, 1 ticks done, 2 phase, 3..11 the state words, 12 the word read from memory,
+  // 13 the instruction to stop in front of, then results
+  const PHASE = 2, WORDS = 3, READ = 12, STOP = 13;
+  let locals = 14;
   const keep = () => { const l = locals++; set(l); return l; };
 
   function tick(phase) {
@@ -200,38 +201,46 @@ export function generateLive(cpu, faults = []) {
     for (const [to, from] of next) { get(from); set(to); }
   }
 
-  load(PHASE_AT, PHASE); for (let i = 0; i < STATE; i++) load(STATE_AT + i * 4, WORDS + i);
+  load(PHASE_AT, PHASE); load(STOP_AT, STOP); for (let i = 0; i < STATE; i++) load(STATE_AT + i * 4, WORDS + i);
   c.push(0x03, 0x40);
   const stuck = broken.get(G + PHASE_FF);
   if (stuck === undefined) { get(PHASE); c.push(0x45, 0x04, 0x40); tick(0); c.push(0x05); tick(1); c.push(0x0b); } else tick(stuck);
-  get(1); i32c(1); c.push(0x6a); tee(1); get(0); c.push(0x49, 0x0d, 0, 0x0b);
+  get(1); i32c(1); c.push(0x6a); tee(1); get(0); c.push(0x49);                      // ticks left, and not in front of that instruction
+  get(WORDS); i32c(65535); AND(); get(STOP); c.push(0x47); get(PHASE); OR(); i32c(0); c.push(0x47); AND(); c.push(0x0d, 0, 0x0b);
   store(PHASE_AT, PHASE); for (let i = 0; i < STATE; i++) store(STATE_AT + i * 4, WORDS + i);
   get(1); c.push(0x0b);
 
   const body = [1]; leb(body, locals - 1); body.push(0x7f);
   const o = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0], section = (id, p) => { o.push(id); leb(o, p.length); for (const b of p) o.push(b); };
   section(1, [1, 0x60, 1, 0x7f, 1, 0x7f]);
+  section(2, [1, 1, 0x65, 1, 0x6d, 2, 0, 2]);           // the memory comes from outside, so that every module works on the same one
   section(3, [1, 0]);
-  section(5, [1, 0, 2]);
-  section(7, [2, 3, ...'run'].map(x => typeof x === 'string' ? x.charCodeAt(0) : x).concat([0, 0, 6], [...'memory'].map(x => x.charCodeAt(0)), [2, 0]));
+  section(7, [1, 3, 0x72, 0x75, 0x6e, 0, 0]);
   const fn = [1]; leb(fn, body.length + c.length); section(10, fn.concat(body, c));
   return new Uint8Array(o);
 }
 
+// Working out the code for a set of broken gates takes some 20 ms, so the last few are kept.
+const made = new Map();
+export function moduleFor(cpu, faults) {
+  const key = faults.map(f => `${f.cell}.${f.value}`).sort().join(); let m = made.get(key);
+  if (m) made.delete(key); else { m = new WebAssembly.Module(generateLive(cpu, faults)); if (made.size > 150) made.delete([...made.keys()].find(k => k)); }
+  made.set(key, m); return m;
+}
+
 export class Live {
-  constructor(cpu, rom, faults = []) { this.cpu = cpu; this.break(faults); this.rom.set(rom); }
-  // The same machine, in the middle of whatever it was doing, with these gates broken instead.
-  break(faults) {
-    const was = this.u16 && this.u16.slice(0, MEM_AT / 2 + ROM_WORDS + RAM_WORDS);
-    this.faults = faults;
-    this.inst = new WebAssembly.Instance(new WebAssembly.Module(generateLive(this.cpu, faults)));
-    const b = this.inst.exports.memory.buffer;
-    this.u16 = new Uint16Array(b); this.u32 = new Uint32Array(b);
-    if (was) this.u16.set(was);
+  constructor(cpu, rom, faults = []) {
+    this.cpu = cpu; this.memory = new WebAssembly.Memory({ initial: 2 });
+    const b = this.memory.buffer; this.u16 = new Uint16Array(b); this.u32 = new Uint32Array(b);
     this.rom = this.u16.subarray(MEM_AT / 2, MEM_AT / 2 + ROM_WORDS);
     this.ram = this.u16.subarray(MEM_AT / 2 + ROM_WORDS, MEM_AT / 2 + ROM_WORDS + RAM_WORDS);
+    this.rom.set(rom); this.stop = -1; this.break(faults);
   }
+  // The same machine, in the middle of whatever it was doing, with these gates broken instead.
+  break(faults) { this.faults = faults; this.inst = new WebAssembly.Instance(moduleFor(this.cpu, faults), { e: { m: this.memory } }); }
+  // Runs this many ticks and says how many it did. It stops early in front of the instruction at address `stop`, if one is set.
   run(ticks) { return ticks > 0 ? this.inst.exports.run(ticks) >>> 0 : 0; }
+  set stop(pc) { this.u32[STOP_AT / 4] = pc; }                  // -1: never
   get phase() { return this.u32[PHASE_AT / 4] & 1; }
   word(i) { return this.u32[STATE_AT / 4 + i] & 65535; }        // pc, ir, r1..r7
   get bits() {                                                  // every flip-flop, in the netlist's order

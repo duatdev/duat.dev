@@ -36,3 +36,7 @@ const whole = new Live(cpu, rom), moved = new Live(cpu, rom); whole.run(9000); m
 const other = new Live(cpu, rom, [{ cell: 500, value: 1 }]); other.ram.set(moved.ram); other.bits = moved.bits; other.break([]); other.run(5000);
 assert.equal(other.bits.join(''), whole.bits.join('')); assert.deepEqual(other.ram, whole.ram);
 console.log(`live: ${list.length} machines match the recording simulator over ${steps.reduce((x, y) => x + y)} ticks each; ${(make / list.length).toFixed(0)} ms to make one, ${(ticks / fast / 1000).toFixed(1)}M ticks/s against ${(ticks / slow / 1000).toFixed(2)}M`);
+// Stopping in front of an instruction must not change anything: the same run in many pieces ends in the same place.
+const at = program.labels.draw, pieces = new Live(cpu, rom), straight = new Live(cpu, rom); let done = 0, stops = 0; pieces.stop = at; straight.run(16000);
+while (done < 16000) { done += pieces.run(16000 - done); if (done < 16000) { assert.equal(pieces.word(0), at); assert.equal(pieces.phase, 0); stops++; } }
+assert.ok(stops > 40); assert.equal(pieces.bits.join(''), straight.bits.join('')); assert.deepEqual(pieces.ram, straight.ram);

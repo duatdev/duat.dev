@@ -2,83 +2,54 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>The Book of Gates</title>
-<meta name="description" content="Type something. A computer made of 2,637 logic gates, running in your browser, draws your words dot by dot. Break a gate, see what it writes instead, and ask why.">
-<meta name="theme-color" content="#eef0ed">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="preload" href="fonts/alegreya-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="firmware/typeset.asm" as="fetch" crossorigin>
+<meta name="description" content="Twelve gates, each with a guardian. The window you look at is drawn by a small computer made of 2,637 logic gates, and the only way through is to break it in the right place.">
+<meta name="theme-color" content="#211f22">
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="fonts/alegreya-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="src/ui/style.css">
 <link rel="modulepreload" href="src/hdl/cpu.js">
 <link rel="modulepreload" href="src/hdl/netlist.js">
-<link rel="modulepreload" href="src/engine/client.js">
-<link rel="modulepreload" href="src/engine/breaks.js">
-<link rel="modulepreload" href="src/sim/record.js">
-<link rel="modulepreload" href="src/sim/codegen.js">
-<link rel="modulepreload" href="src/sim/engine.js">
+<link rel="modulepreload" href="src/game/gates.js">
+<link rel="modulepreload" href="src/stone/layout.js">
+<link rel="modulepreload" href="src/die/place.js">
+<link rel="modulepreload" href="src/ui/flat.js">
+<link rel="modulepreload" href="src/game/worker.js">
 <link rel="modulepreload" href="src/trace/nets.js">
-<link rel="modulepreload" href="src/trace/names.js">
-<link rel="modulepreload" href="src/font/glyphs.js">
-<link rel="modulepreload" href="src/ui/sheet.js">
-<link rel="modulepreload" href="src/ui/player.js">
-<link rel="modulepreload" href="src/ui/thread.js">
-<link rel="modulepreload" href="src/ui/why.js">
-<link rel="modulepreload" href="src/ui/link.js">
-<link rel="modulepreload" href="src/engine/worker.js">
+<link rel="modulepreload" href="src/sim/live.js">
+<link rel="modulepreload" href="src/sim/codegen.js">
+<link rel="modulepreload" href="src/game/rom.js">
 <link rel="modulepreload" href="src/asm/assembler.js">
-<link rel="modulepreload" href="src/trace/lab.js">
-<link rel="modulepreload" href="src/trace/why.js">
-<link rel="modulepreload" href="src/trace/align.js">
-<link rel="modulepreload" href="src/trace/light.js">
-<link rel="modulepreload" href="src/trace/say.js">
-<link rel="modulepreload" href="src/die/view.js" fetchpriority="low">
-<link rel="modulepreload" href="src/die/place.js" fetchpriority="low">
-<link rel="modulepreload" href="src/die/shaders.js" fetchpriority="low">
-<script type="module" src="src/ui/app.js"></script>
+<link rel="modulepreload" href="src/font/glyphs.js">
+<link rel="modulepreload" href="src/game/picture.js">
+<link rel="modulepreload" href="src/game/keeper.js">
 </head>
 <body>
-<main class="book">
-  <section class="leaf page" aria-label="The page">
-    <header><h1>The Book of Gates</h1></header>
-    <div class="sheet"><canvas id="sheet" tabindex="0" role="img" aria-label="The page the machine is drawing"></canvas></div>
-    <div class="time">
-      <button id="play" type="button" aria-label="Replay"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M3 1.5v13l11-6.5z"/><path class="i-pause" d="M3 2h4v12H3zM9 2h4v12H9z"/></svg></button>
-      <input id="scrub" type="range" min="0" max="1" value="0" step="1" aria-label="Moment in the run">
-      <output id="clock" for="scrub"></output>
-    </div>
-    <p id="status" role="status" aria-live="polite"></p>
-    <form id="form" autocomplete="off">
-      <label for="words">Your words</label>
-      <textarea id="words" rows="2" maxlength="200" spellcheck="false" enterkeyhint="done"></textarea>
-      <div class="buttons">
-        <button id="break" class="break" type="button">Break a gate</button>
-        <button id="share" type="button">Copy link</button>
-        <button id="repair" type="button" disabled>Repair</button>
-      </div>
-      <p id="note" class="note" hidden></p>
-    </form>
-    <div class="next"><ul id="broken" class="broken" aria-label="Broken gates"></ul><p id="hint" class="hint"></p></div>
-    <section id="why" class="why" aria-live="polite" hidden></section>
-  </section>
-  <section class="leaf chip" aria-label="The chip">
-    <div class="die"><canvas id="chip"></canvas><div id="labels" aria-hidden="true"></div></div>
-    <div class="bar">
-      <p id="caption"></p>
-      <label class="harm"><input id="harm" type="checkbox"> Show which gates matter <span id="harm-done"></span></label>
-    </div>
-  </section>
-  <section class="leaf notes" aria-labelledby="real">
-    <h2 id="real">What is real here</h2>
-    <p>The computer is worked out gate by gate, in your browser, each time you type. It has <span data-gates>2,637</span> NAND gates and <span data-bits>145</span> one-bit memories. It runs a small program that reads your words, breaks them into lines and puts down the ink.</p>
-    <p>It finishes long before you could follow it, so you are watching a slowed replay of the run that just happened. The lights on the chip are samples from that replay.</p>
-    <p>These gates switch perfectly and at once, which real ones never do. The program, the letter shapes and the page itself sit in ordinary memory, not in gates. The gates and wires on the chip are the ones being simulated, but their layout was made for this page, and the chip has never been built.</p>
-    <p>When you break a gate, the bright wave follows the wires that would change if its output flipped at that moment. The faint wave follows every wire it can reach. Both are slowed down so you can see them.</p>
-    <p>When you ask why, nothing is guessed. The broken machine is run again many times, and each copy is repaired at a different moment, until the tick that ruined the dot is found.</p>
-    <p><a href="https://github.com/duatdev/duat.dev">Read how it is made</a></p>
-  </section>
+<canvas id="flat" aria-hidden="true"></canvas>
+<canvas id="stone" aria-hidden="true"></canvas>
+<main id="hands" aria-label="The page, drawn by the machine">
+  <h1 id="h-title" class="heard">The Book of Gates</h1>
+  <p id="h-text" class="heard"></p>
+  <p id="h-gate" class="heard" role="status"></p>
+  <div id="lamps" role="group" aria-label="Lamps: what the machine remembers"></div>
+  <button id="door" type="button">Knock on the gate</button>
 </main>
-<svg id="thread" aria-hidden="true"></svg>
-<noscript><p class="noscript">This page is drawn by a computer that runs in JavaScript, which is turned off.</p></noscript>
+<footer id="sill">
+  <div id="time" role="group" aria-label="Time">
+    <button id="back" type="button" aria-label="One step back in time"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
+    <button id="on" type="button" aria-label="One step on in time"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+  </div>
+  <p id="note" aria-live="polite"></p>
+  <label id="word" hidden>your word <input id="typed" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"></label>
+  <div id="tools">
+    <span id="pins" role="img" aria-label="Three pins"></span>
+    <button id="mend" type="button">turn back time</button>
+    <button id="help" type="button">help me</button>
+  </div>
+  <nav id="hours" aria-label="The twelve gates"></nav>
+</footer>
+<noscript><p class="plain">This page is a computer made of logic gates, worked out in your browser. It needs JavaScript to run.</p></noscript>
+<script type="module" src="src/ui/app.js"></script>
 </body>
 </html>

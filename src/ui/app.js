@@ -1,0 +1,174 @@
+// The visitor's side of the glass. Everything inside the picture is drawn by the machine; this file only carries fingers and keys to
+// its keeper, and what the machine has drawn to the stone. The dark ledge below speaks from outside the machine, in italics.
+import { buildCPU } from '../hdl/cpu.js';
+import { GATES } from '../game/gates.js';
+import { layout } from '../stone/layout.js';
+import { createFlat } from './flat.js';
+
+const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion: reduce)'), CALM = calm.matches || new URLSearchParams(location.search).has('calm');
+const cpu = buildCPU(), worker = new Worker(new URL('../game/worker.js', import.meta.url), { type: 'module' }), send = (type, m = {}) => worker.postMessage({ type, ...m });
+const store = { read() { try { return JSON.parse(localStorage.getItem('gates') || '{}'); } catch { return {}; } }, write(v) { try { localStorage.setItem('gates', JSON.stringify(v)); } catch { /* private window */ } } };
+const kept = { passed: {}, ...store.read() };
+
+const G = { n: 0, view: null, page: null, s: null, marks: null, told: false, stepped: false, hint: 0, chosen: null, under: [], hot: null, finger: null, held: -1, dirty: false, last: '', id: 0 };
+const flat = createFlat($('flat'), { view: { cssW: innerWidth, cssH: innerHeight, dpr: 1, dot: 4, W: 1, H: 1, ox: 0, oy: 0, w: 1, h: 1, sill: 0 }, reduced: CALM });
+let stone = null; const each = f => { f(flat); if (stone) f(stone); };
+
+// ---- The shape of the window
+const kindNow = () => innerWidth >= innerHeight * 1.05 ? 'wide' : 'tall';
+function look() {
+  const kind = kindNow(), w = kind === 'wide' ? 240 : 144, h = kind === 'wide' ? 160 : 272, cssW = innerWidth, cssH = innerHeight, sill = $('sill').offsetHeight, top = 5;
+  const dot = Math.min((cssH - sill) / (h + top), cssW / (w + (kind === 'wide' ? 12 : 4))), W = cssW / dot, H = cssH / dot, ox = Math.round((W - w) / 2), oy = Math.floor((cssH - sill) / dot + 1e-6) - h;
+  return G.view = { kind, cssW, cssH, dpr: Math.min(devicePixelRatio || 1, 3), dot, W, H, ox, oy, w, h, sill: H - oy - h };
+}
+const toPage = (x, y) => ({ x: x / G.view.dot - G.view.ox, y: y / G.view.dot - G.view.oy });
+function put(el, x, y, w, h) { const d = G.view.dot; Object.assign(el.style, { left: `${(G.view.ox + x) * d}px`, top: `${(G.view.oy + y) * d}px`, width: `${w * d}px`, height: `${h * d}px` }); }
+
+// ---- Coming to a gate
+const gate = () => GATES[G.n];
+function go(n, { fast = false } = {}) {
+  G.n = n; const g = gate(); Object.assign(G, { page: null, s: null, marks: null, told: false, stepped: false, hint: 0, chosen: null, under: [], hot: null, held: -1, dirty: false });
+  history.replaceState({ n }, '', `#${g.id}`); document.title = `${g.title} · The Book of Gates`;
+  $('word').hidden = !g.typed; $('sill').classList.toggle('typing', !!g.typed); $('typed').value = g.typed || ''; $('pins').hidden = g.tool === 'hold';
+  look(); each(r => { r.resize(G.view); r.night?.(n / 11); r.points([]); r.dead(false); }); note(''); hours(); tools(); if (g.tool === 'under') stand();
+  send('load', { n, kind: G.view.kind, fast: fast || CALM });
+}
+// Where each gate stands behind the page, for the flat view. The stone works out the same for itself.
+function stand() { const v = G.view, foot = v.H - v.sill; layout(cpu, v.W / foot).then(a => { flat.layout(c => ({ x: a[c * 6] * v.W - v.ox, y: a[c * 6 + 1] * foot - v.oy })); paint(); wake(); }).catch(() => {}); }
+function lampButtons() {
+  const { lamps, door } = G.page, box = $('lamps'); box.textContent = '';
+  lamps.forEach((l, j) => { const b = document.createElement('button'), r = Math.max(l.r + 1.6, 12 / G.view.dot); b.type = 'button'; b.dataset.j = j; b.tabIndex = j ? -1 : 0; put(b, l.x - r, l.y - r, 2 * r, 2 * r); box.append(b); });
+  put($('door'), door.x, door.y, door.w, door.h);
+}
+
+// ---- What the ledge says. Always from outside the machine, always short.
+function note(t, soft = '') { const k = t + soft; if (k === G.last) return; G.last = k; const p = $('note'); p.textContent = ''; if (soft) { const b = document.createElement('b'); b.textContent = soft + ' '; p.append(b); } p.append(t); }
+const upper = s => s[0].toUpperCase() + s.slice(1), dot = s => /[.?!]$/.test(s) ? s : s + '.';
+function speak() {
+  const s = G.s, g = gate(); if (!s) return;
+  if (G.keep && s.mode === G.keep) return; G.keep = null;
+  if (s.mode === 'draw') return note(G.n || kept.passed.lamp ? '' : 'A machine of 2,637 gates is writing this page. Its clock is slowed so you can watch.');
+  if (s.mode === 'still') { if (G.stepped || (G.told && s.pins.length)) return note(dot(upper(s.say)), 'His next step:'); G.told = true; return note(g.tell); }
+  if (s.mode === 'held') return note('Wrong for as long as you touch it. Let go and it mends.');
+  if (s.mode === 'after') return note(s.quiet ? '' : 'Mended. The machine draws the page again.');
+  if (s.mode === 'lost') return note('That hurt him more than the lamp. Going back to the moment before you touched it.');
+  if (s.mode === 'pinned') return note(s.quiet ? '' : 'The pin is in, and the machine runs on with it.');
+  if (s.mode === 'wander') return note('He no longer finds his way back to the top of the page. Pull the pin, or turn back time.');
+  if (s.mode === 'dead') return note('The machine still ticks, but nothing on the page will ever change again. Turn back time.');
+  if (s.mode === 'ajar') return note('He has drawn the bolt back, but with this pin in he cannot draw the open gate. Pull it out.');
+  if (s.mode === 'open') return note(kept.passed[g.id] === 'shown' ? 'Open. That one was done for you. Touch the gate to go in.' : 'Open. Touch the gate to go in.');
+}
+function hours() {
+  const box = $('hours'); if (!box.children.length) GATES.forEach((g, n) => { const b = document.createElement('button'); b.type = 'button'; b.onclick = () => go(n); box.append(b); });
+  [...box.children].forEach((b, n) => { const p = kept.passed[GATES[n].id]; b.className = p ? 'done' : ''; b.setAttribute('aria-label', `Gate ${n + 1}, ${GATES[n].title}${p === 'shown' ? ', opened for you' : p ? ', opened' : ''}`); if (n === G.n) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+}
+function tools() {
+  const s = G.s, still = s?.mode === 'still', p = $('pins'), used = s?.pins.length || 0; if (p.children.length !== 3) p.innerHTML = '<i></i><i></i><i></i>'; [...p.children].forEach((e, i) => { e.className = i < used ? 'out' : ''; }); p.setAttribute('aria-label', `${3 - used} of 3 pins left`);
+  $('back').disabled = !still || s.index <= 0; $('on').disabled = !still || s.index >= s.count - 1; $('mend').disabled = !s || (!used && !['held', 'after', 'wander', 'dead', 'lost'].includes(s.mode)) || s.mode === 'draw';
+  $('help').textContent = G.hint > gate().hints.length ? 'help me' : G.hint === gate().hints.length ? 'show me' : G.hint ? 'more help' : 'help me';
+}
+
+// ---- What the machine says
+worker.onerror = e => note(`The machine could not start: ${e.message}`);
+worker.onmessage = ({ data: m }) => {
+  if (m.type === 'ready') { const n = GATES.findIndex(g => g.id === location.hash.slice(1)); go(n >= 0 ? n : Math.max(0, GATES.findIndex(g => !kept.passed[g.id]))); return; }
+  if (m.type === 'error') { console.error(m.what); return; }
+  if (m.type === 'page') { if (m.n !== G.n) return; G.id = m.id; G.page = m.page; lampButtons(); return; }
+  if (m.type === 'gone') { const last = G.n === GATES.length - 1; if (!last) go(G.n + 1); else finish(); return; }
+  if (m.type === 'under') { G.under = m.list; G.chosen = m.j; note(`${m.list.length} gates decide this lamp right now. Pin one of the shining ones, and it comes out the other way round.`); G.keep = 'still'; paint(); return; }
+  if (m.type === 'tried') { G.under = m.list; note(m.left ? `Trying them all. ${m.left} to go.` : `${m.all} gates decide this lamp. A pin in ${m.all - m.alive} of them stops him for good. He lives through these ${m.alive}.`); G.keep = 'still'; paint(); wake(); return; }
+  if (m.type === 'shown') { G.showing = true; const l = m.j >= 0 ? G.page.lamps[m.j] : (stone || flat).place(m.cell); each(r => r.light(l.x, l.y)); return; }
+  if (m.type !== 'state' || !G.page || (m.id !== G.id && !m.mended)) return;
+  G.id = m.id; const was = G.s?.mode; G.s = m; if (m.marks !== undefined) G.marks = m.marks;
+  if (m.full) { note('All three pins are in. Touch a pinned one to pull it out.'); G.keep = m.mode; }
+  each(r => { r.quiet(m.quiet || m.mode === 'draw'); if (was !== m.mode && ['after', 'still'].includes(m.mode)) r.mend(); if (m.mended) r.mend(); r.gates(m.gates); r.page(m.dots, m.ref); r.dead(m.mode === 'dead'); });
+  if (was !== m.mode || m.mode === 'still') { if (m.mode !== 'still' || m.pins.length) { if (was !== m.mode) G.chosen = null, G.under = []; }
+    if (m.mode === 'open' && was !== 'open') { if (!kept.passed[gate().id]) kept.passed[gate().id] = G.showing ? 'shown' : 'own'; store.write(kept); hours(); } if (m.mode === 'open') G.showing = false;
+    words(); speak(); tools(); }
+  paint(); wake();
+};
+// The same words for people who listen. They come from the site, not from the machine, so no break can take them away.
+function words() {
+  const g = gate(), s = G.s, w = $('typed').value || g.typed || '', plain = t => t.replace(/\{(.)\}/g, '$1 (a sign that is not on any key)').replaceAll('@', w).replace('#', s.number ?? '');
+  $('h-title').textContent = g.title; $('h-text').textContent = plain(s.mode === 'open' ? g.after : g.body); const st = s.mode === 'open' ? 'The gate is open.' : 'The gate is shut.'; if ($('h-gate').textContent !== st) $('h-gate').textContent = st;
+  $('door').setAttribute('aria-label', s.mode === 'open' ? 'Go in through the open gate' : 'Knock on the gate');
+  [...$('lamps').children].forEach((b, j) => { const l = G.page.lamps[j]; b.setAttribute('aria-label', `${g.lamps[l.row].label}, lamp ${l.bit + 1} from the right, ${s.lamps[j] ? 'lit' : 'dark'}${pinned(j) ? ', pinned' : ''}`); });
+}
+const pinned = j => G.s?.pins.some(p => p.cell === G.page.cells[j]);
+function paint() {
+  const s = G.s, p = G.page; if (!s || !p) return; const can = ['still', 'held'].includes(s.mode) || (gate().tool === 'pin' && ['pinned', 'wander', 'dead', 'ajar'].includes(s.mode)), open = s.mode === 'open';
+  const lamps = open ? [] : p.lamps.map((l, j) => ({ x: l.x, y: l.y, r: l.r, lit: s.lamps[j], state: G.held === j ? 'held' : pinned(j) ? 'pinned' : can ? 'free' : 'off', hot: G.hot === j || G.chosen === j ? 1 : 0, wrong: s.gates[p.cells[j]] >> 1 & 1 || s.pins.some(q => q.cell === p.cells[j]) ? 1 : 0 }));
+  const points = open ? [] : [...G.under.filter(u => !s.pins.some(q => q.cell === u.cell)).map(u => ({ cell: u.cell, hot: G.hot === `g${u.cell}` ? 1 : 0, state: 'free' })), ...s.pins.filter(q => !p.cells.includes(q.cell)).map(q => ({ cell: q.cell, hot: 0, state: 'pinned' }))];
+  each(r => { r.lamps(lamps); r.points(points); }); wake(); $('hands').style.cursor = G.hot !== null ? 'pointer' : '';
+}
+
+// ---- Fingers. Whatever is nearest and close enough is meant.
+function under(x, y) {
+  const p = toPage(x, y), s = G.s, page = G.page; if (!s || !page) return null; const reach = 22 / G.view.dot, near = (list, lim) => { let best = null, d = lim; for (const q of list) { const e = Math.hypot(q.x - p.x, q.y - p.y); if (e < d) { d = e; best = q; } } return best; };
+  if (s.mode !== 'open') {
+    const R = stone || flat, pts = [...G.under, ...s.pins.filter(q => !page.cells.includes(q.cell))].map(u => ({ ...u, ...R.place(u.cell) })), l = near(page.lamps.map((l, j) => ({ ...l, j })), Math.max(5, reach * .8)); if (l) return { what: 'lamp', j: l.j, key: l.j };
+    const c = near(pts, Math.max(4, reach)); if (c) return { what: 'gate', cell: c.cell, value: c.value, key: `g${c.cell}` };
+  }
+  const d = page.door; if (p.x >= d.x && p.x < d.x + d.w && p.y >= d.y && p.y < d.y + d.h) return { what: 'door', key: 'door', x: p.x | 0, y: p.y | 0 };
+  if (G.marks && s.mode === 'still') { let best = -1; G.marks.forEach((m, i) => { if (p.y >= m.y && p.y < m.y + 16 && p.x >= m.x - 1) best = i; }); if (best >= 0 && p.x < G.marks[best].x + 14) return { what: 'letter', i: best, key: `l${best}` }; }
+  return null;
+}
+function seekLamp(e) { const p = toPage(e.clientX, e.clientY); each(r => r.light(p.x, p.y)); wake(); }
+const hands = $('hands');
+function touch(t) {
+  const s = G.s, g = gate(); if (!t || !s) return;
+  if (t.what === 'door') { if (['still', 'open'].includes(s.mode)) send('press', { x: t.x, y: t.y }); return; }
+  if (t.what === 'letter') { G.stepped = true; G.under = []; send('step', { to: t.i }); return; }
+  if (t.what === 'gate') { mark(); send('pin', { cell: t.cell, value: t.value }); return; }
+  if (g.tool === 'under') { send('under', { j: t.j }); return; }
+  if (g.tool === 'pin') { mark(); send('pin', { cell: G.page.cells[t.j] }); return; }
+  if (s.mode === 'still' || s.mode === 'held') { mark(); G.held = t.j; const l = G.page.lamps[t.j]; if (stone && !CALM) stone.strike(l.x, l.y, .8); send('hold', { j: t.j }); }
+}
+const letGo = () => { if (G.held < 0) return; G.held = -1; send('release'); paint(); };
+hands.addEventListener('pointerdown', e => {
+  if (e.button) return; e.preventDefault(); seekLamp(e); document.activeElement?.blur?.(); const t = under(e.clientX, e.clientY); G.finger = e.pointerId; try { hands.setPointerCapture(e.pointerId); } catch { /* gone already */ } touch(t); G.hot = t?.key ?? null; paint();
+});
+hands.addEventListener('pointermove', e => {
+  seekLamp(e); const t = under(e.clientX, e.clientY);
+  if (G.held >= 0 && e.pointerId === G.finger) { if (t?.what === 'lamp' && t.j !== G.held) touch(t); return; }   // drag along the lamps: each is wrong while the finger is on it
+  const k = t?.key ?? null; if (k !== G.hot) { G.hot = k; paint(); }
+});
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) hands.addEventListener(n, letGo);
+hands.addEventListener('pointerleave', () => { G.hot = null; paint(); }); hands.addEventListener('contextmenu', e => e.preventDefault()); addEventListener('blur', letGo);
+
+// ---- Keys. Every lamp is a real button; arrows walk along the rows, and a key held down is a finger held down.
+const keyLamp = e => e.target.dataset?.j !== undefined ? +e.target.dataset.j : -1;
+hands.addEventListener('keydown', e => {
+  const j = keyLamp(e); if (j < 0) return; const all = $('lamps').children, L = G.page.lamps, step = { ArrowLeft: -1, ArrowRight: 1 }[e.key], row = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (step || row) { e.preventDefault(); e.stopPropagation(); let to = j + (step || 0); if (row) { const c = L.map((l, i) => [i, l]).filter(([, l]) => row * (l.y - L[j].y) > 1).sort((a, b) => Math.abs(a[1].y - L[j].y) - Math.abs(b[1].y - L[j].y) || Math.abs(a[1].x - L[j].x) - Math.abs(b[1].x - L[j].x))[0]; to = c ? c[0] : j; } const b = all[to]; if (b) { all[j].tabIndex = -1; b.tabIndex = 0; b.focus(); G.hot = to; each(r => r.light(L[to].x, L[to].y)); paint(); } return; }
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) touch({ what: 'lamp', j }); }
+});
+hands.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') letGo(); });
+hands.addEventListener('focusout', letGo);
+// A click that no finger or key announced comes from a screen reader: a short touch.
+hands.addEventListener('click', e => { if (e.detail) return; const j = keyLamp(e); if (j >= 0) { touch({ what: 'lamp', j }); setTimeout(letGo, 60); } else if (e.target.id === 'door') { const d = G.page.door; touch({ what: 'door', x: d.x + (d.w >> 1), y: d.y + (d.h >> 1) }); } });
+addEventListener('keydown', e => {
+  if (e.target.id === 'typed') { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); return; } if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Escape') { e.preventDefault(); mend(); } else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1);
+});
+const step = d => { if (G.s?.mode !== 'still') return; G.stepped = true; G.under = []; G.chosen = null; G.keep = null; send('step', { to: G.s.index + d }); };
+for (const [id, d] of [['back', -1], ['on', 1]]) { let t = 0; const stop = () => { clearTimeout(t); t = 0; }, again = () => { step(d); t = setTimeout(again, 90); }; $(id).addEventListener('pointerdown', e => { if (e.button) return; step(d); t = setTimeout(again, 380); }); for (const n of ['pointerup', 'pointerleave', 'pointercancel']) $(id).addEventListener(n, stop); $(id).addEventListener('click', e => { if (!e.detail) step(d); }); }
+
+// ---- Going back. The browser's own Back button mends as well.
+function mark() { G.keep = null; if (!history.state?.broken) history.pushState({ broken: true, n: G.n }, ''); }
+function mend() { G.under = []; G.chosen = null; G.held = -1; G.stepped = false; send('mend'); if (history.state?.broken) { G.back = true; history.back(); } }
+addEventListener('popstate', () => { if (G.back) { G.back = false; return; } const n = GATES.findIndex(g => g.id === location.hash.slice(1)); if (n >= 0 && n !== G.n) go(n); else send('mend'); });
+addEventListener('hashchange', () => { const n = GATES.findIndex(g => g.id === location.hash.slice(1)); if (n >= 0 && n !== G.n) go(n); });
+$('mend').onclick = mend;
+$('help').onclick = () => { const h = gate().hints; if (h[G.hint] === '!try') { if (!G.under.length) { note('Touch the last lamp first.'); G.keep = G.s?.mode; return; } G.hint++; send('try'); } else if (G.hint < h.length) { note(h[G.hint++]); G.keep = G.s?.mode; } else { G.showing = true; mark(); note('Watch. The site is doing this one, not you.'); send('show'); G.hint = 0; } tools(); };
+$('typed').addEventListener('input', e => { const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (v !== e.target.value) e.target.value = v; send('type', { word: v }); });
+
+function finish() { each(r => r.night?.(-1)); note('It is morning. All twelve gates are behind you.'); G.keep = 'gone'; }
+
+// ---- Drawing. Sleeps when nothing moves.
+let ticking = false; function wake() { if (!ticking) { ticking = true; requestAnimationFrame(draw); } }
+function draw(ms) { ticking = false; const more = document.body.classList.contains('stone') ? stone.frame(ms) : flat.frame(ms); if (more) wake(); }
+let sizing = 0; addEventListener('resize', () => { clearTimeout(sizing); sizing = setTimeout(() => { if (document.activeElement === $('typed')) return; const k = G.view?.kind; look(); if (k !== G.view.kind) return go(G.n, { fast: true }); each(r => r.resize(G.view)); if (gate().tool === 'under') stand(); if (G.page) lampButtons(); if (G.s) { each(r => { r.quiet(true); r.page(G.s.dots, G.s.ref); }); paint(); } wake(); }, 150); });
+
+fetch(new URL('../../firmware/gates.asm', import.meta.url)).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(source => send('start', { source })).catch(e => note(`The machine's program did not arrive (${e.message}). Reload to try again.`));
+window.gates = { G, cpu, send, get stone() { return stone; } };
