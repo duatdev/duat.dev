@@ -4,7 +4,7 @@
 // Time is counted in ticks since the machine was started. A moment is a copy of the whole machine: 145 bits and its memory.
 import { Live } from '../sim/live.js';
 import { FF } from '../hdl/cpu.js';
-import { buildROM, ram, weigh, dotsOf, writeWord } from './rom.js';
+import { buildROM, ram, weigh, dotsOf, writeWord, writeText } from './rom.js';
 
 export const lampCell = (cpu, l) => cpu.G + (l.reg === 'pc' ? FF.pc : FF.r(l.reg)) + l.bit;
 const NEVER = -1;
@@ -37,8 +37,8 @@ export class Keeper {
   restore(m) { this.now = m.now; this.live.ram.set(m.ram); this.live.bits = m.bits; }
   break(faults) { this.faults = faults; this.live.break(faults); }
 
-  press(x, y) { const { rom } = this.live, L = this.L; rom[L.px] = x; rom[L.py] = y; rom[L.presses]++; }
-  type(word) { this.typed = word; writeWord(this.live.rom, word); }
+  press(x, y, { rom } = this.live) { const L = this.L; rom[L.px] = x; rom[L.py] = y; rom[L.presses]++; }
+  type(word, { rom } = this.live) { if (rom === this.live.rom) this.typed = word; if (this.gate.free) writeText(rom, word, this.page.room); else writeWord(rom, word); }
 
   // Go through one round and note every moment worth stopping at: each letter drawn, or each of the guardian's own steps.
   // Works on a broken machine too, if it still gets that far. Leaves the machine where it was.
@@ -95,7 +95,7 @@ export class Keeper {
   dots(out) { return dotsOf(this.live.ram, this.page, out); }
   // Is the gate really open? Its memory must say so, and it must have drawn it: the picture on the page is nearer to the open gate than to the shut one.
   isOpen() {
-    if (!this.bolt) return false; const d = this.dots(), { door, pictures, W } = this.page; let open = 0, shut = 0;
+    if (!this.bolt || !this.page.door) return false; const d = this.dots(), { door, pictures, W } = this.page; let open = 0, shut = 0;
     for (let y = 0; y < door.h; y++) for (let x = 0; x < door.w; x++) { const v = d[(door.y + y) * W + door.x + x]; open += v ^ pictures[1][y][x]; shut += v ^ pictures[0][y][x]; }
     return open < shut;
   }

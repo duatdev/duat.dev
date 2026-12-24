@@ -11,7 +11,7 @@ export const ram = name => 0x3fff - NOTES.indexOf(name);                        
 export const AT = { NOTHING: 0x380, TYPED: 0x400, NAME: 0x480, TENS: 0x500, NAME2: 0x580, ROWS: 0x600, TEXTS: 0x700, WORDS: 0x780, FONT: 0x1000, PICTURE: 0x2000, SWAP: 0x6000, PAGE, BUF: 0x6000, DIGITS: 0x7f00 };
 export const compile = source => assemble(source, { ...NOTE, ...AT });
 export const SECRET = 128;                                                                 // a sign no key can type is one lamp away from a letter
-export const MAX_WORD = 8;
+export const MAX_WORD = 8, MAX_TEXT = 400;
 
 // The two shapes of the page. text: the strips for the guardian's words. lamps: the strips for the lamps. door: cells and strips.
 export const SHAPES = {
@@ -19,7 +19,8 @@ export const SHAPES = {
   tall: { cols: 9, strips: 17, left: 5, right: 141, text: [2, 6], lamps: 12, across: 8, door: { col: 2, wide: 5, top: 7, bottom: 11 } },
 };
 
-let letters = null;
+let letters = null, plain = null;
+const ownLetters = () => plain ||= Uint16Array.from(buildFont());
 // The machine's letters. A sign no key can type is the letter with a mark under it. Codes below 32 are never written on purpose,
 // so they repeat the signs above them; large letters are the small ones at twice the size.
 export function lettering() {
@@ -41,6 +42,7 @@ export function wrap(text, width) { // break a text into lines no wider than thi
 
 // change: rewrite the guardian's page, to find out what it should weigh.
 export function buildROM(program, gate, n, kind, { typed = gate.typed || '', change = null } = {}) {
+  if (gate.free) return ownPage(program, gate, kind, typed);
   const rom = new Uint16Array(0x4000), S = SHAPES[kind], { small, big } = lettering(), L = program.labels, W = S.cols * 16, H = S.strips * 16, set = (k, v) => { rom[L[k]] = v; };
   if (program.words.length > AT.NOTHING) throw new Error('the program is too long');
   rom.set(program.words, 0); rom.set(small, AT.FONT); rom.set(big.subarray(32 * 64), BIG + 32 * 64);
@@ -69,6 +71,21 @@ export function buildROM(program, gate, n, kind, { typed = gate.typed || '', cha
   set('doorx0', d.col * 16); set('doorx1', (d.col + d.wide) * 16); set('doory0', d.top * 16); set('doory1', (d.bottom + 1) * 16);
   if (gate.orders === 'gpage') set('n2', (S.text[1] + 1) * S.cols * 16);                    // it weighs the title and the words
   return { rom, W, H, cols: S.cols, strips: S.strips, kind, lamps, pictures, door: { x: d.col * 16, y: d.top * 16, w: d.wide * 16, h: dh * 16 }, words: S.cols * S.strips * 16, heft: (S.text[1] + 1) * S.cols * 16, lines };
+}
+// A page with nothing on it but the visitor's words, and one row of lamps.
+function ownPage(program, gate, kind, typed) {
+  const rom = new Uint16Array(0x4000), S = SHAPES[kind], L = program.labels, W = S.cols * 16, H = S.strips * 16, set = (k, v) => { rom[L[k]] = v; }, two = kind === 'tall', last = S.strips - (two ? 2 : 1), lamps = [];
+  rom.set(program.words, 0); rom.set(ownLetters(), AT.FONT); [10000, 1000, 100, 10, 1, 0].forEach((v, i) => { rom[AT.TENS + i] = v; });
+  codesOf('letter').forEach((c, i) => { rom[AT.WORDS - 16 + i] = c; }); rom[AT.TEXTS + 2] = rom[AT.TEXTS + 3] = AT.WORDS; rom[AT.TEXTS + 4] = rom[AT.TEXTS + 5] = AT.WORDS - 16; rom[AT.TEXTS + 14] = rom[AT.TEXTS + 15] = AT.NOTHING;
+  for (let k = 0; k < S.strips; k++) rom.set([k === 0 ? 1 : k === last ? 2 : k > last ? 7 : 0, S.left, W - 3, 0, 0, PAGE + k * S.cols * 16, 0, 0], AT.ROWS + k * 8);
+  gate.lamps.forEach((r, i) => { for (let b = 15; b >= 0; b--) { const j = 15 - b, step = two ? 11.6 : 9.5; lamps.push({ row: i, reg: r.reg, bit: b, x: (two ? 53 : 58) + (j % (two ? 8 : 16) + .5) * step, y: (last + (two ? j >> 3 : 0)) * 16 + 8.5, r: two ? 3.8 : 3.4 }); } });
+  set('cols', S.cols); set('strips', S.strips); set('guard', L[gate.orders]); writeText(rom, typed, W - 3 - S.left);
+  return { rom, W, H, cols: S.cols, strips: S.strips, kind, lamps, pictures: null, door: null, words: S.cols * H, heft: last * S.cols * 16, room: W - 3 - S.left };
+}
+// A word too long for a line would stop the machine's page there, so it is cut into pieces before it goes in.
+export function writeText(rom, text, room) {
+  const font = ownLetters(), out = []; let w = 0; for (const c of encode(text).codes.slice(0, MAX_TEXT)) { if (c <= 32) w = 0; else { w += font[c * 16]; if (w > room) { out.push(10); w = font[c * 16]; } } out.push(c); }
+  rom.fill(0, AT.WORDS, AT.WORDS + 2 * MAX_TEXT + 2); rom.set(out, AT.WORDS);
 }
 export function writeWord(rom, typed) { rom.fill(0, AT.TYPED, AT.TYPED + 32); rom.set([...typed].slice(0, MAX_WORD).map(c => c.charCodeAt(0) & 127), AT.TYPED); }
 // The page as the guardian weighs it.

@@ -28,7 +28,7 @@ function check(a, id, spot) {
 // every gate's own way in
 for (const [i, g] of GATES.entries()) if (i % parts === part) {
   K.load(g, i, i % 2 ? 'tall' : 'wide'); let now = K.look(), first = true; const S = new Story(K), pins = [], set = f => { K.break(f); S.note(f); };
-  for (const s of g.solve) { const f = K.find(now, s); K.restore(now[f.i].at); if (first) S.begin(); first = false; const l = K.page.lamps[f.j], v = f.value ?? (K.reg(l.reg) >> l.bit & 1 ^ 1); if (g.tool === 'hold') { set([{ cell: f.cell, value: v }]); K.run(1); set([]); } else { pins.push({ cell: f.cell, value: v }); set(pins.slice()); } settle(3); if (g.tool === 'under') { set([]); settle(2); } if (!K.isOpen()) now = K.look(); }
+  for (const s of g.solve) { const f = K.find(now, s); K.restore(now[f.i].at); if (first) S.back({ mark: 0 }); first = false; const l = K.page.lamps[f.j], v = f.value ?? (K.reg(l.reg) >> l.bit & 1 ^ 1); if (g.tool === 'hold') { set([{ cell: f.cell, value: v }]); K.run(1); set([]); } else { pins.push({ cell: f.cell, value: v }); set(pins.slice()); } settle(3); if (g.tool === 'under') { set([]); settle(2); } if (!K.isOpen()) now = K.look(); }
   try { const a = S.whyOpen(); assert.ok(a, `${g.id}: no answer`); assert.ok(a.e.complete, `${g.id}: incomplete`); check(a, g.id, { addr: 0x4000 + ram('bolt'), bit: 0 }); n.own++; } catch (err) { fails.push(err.code === 'ERR_ASSERTION' ? err.message : `${g.id} ${err.stack}`); }
 }
 while (n.machines < want) {

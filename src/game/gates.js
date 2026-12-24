@@ -4,7 +4,8 @@
 // In the texts: @ is the visitor's word, # is a number the machine works out. A sign in {curly brackets} is one no key can type.
 // lamps: rows of flip-flops shown as lamps. reg: which register (or 'pc'), from: the lowest lamp shown, n: how many.
 // stop: where time stops when the page is drawn. at: a label in firmware/gates.asm, or 'refused' (the check that turned the visitor away).
-// tell: said on the ledge when the visitor arrives. hints: said one by one when they ask. solve: a way through, used by "show me" and by the tests.
+// tell: said on the ledge when the visitor arrives. hints: said one by one when they ask. free: not a gate but a page for the visitor's own words.
+// solve: a way through, used by "show me" and by the tests.
 // tool: 'hold' = broken only while touched, 'pin' = broken until the pin is pulled, 'under' = pins, but on the gates below the lamps.
 export const GATES = [
 { id: 'lamp', title: 'Lamp', orders: 'glamp', tool: 'hold', numbers: [0],
@@ -98,3 +99,10 @@ export const GATES = [
   solve: [{word: 'night', row: 0, bit: 5}],
   lamps: [{ label: 'letter', reg: 4, n: 16 }], stop: { at: 'seek', nth: 0 }, letters: true },
 ];
+
+// Behind the last gate: a page with nothing on it but the visitor's words.
+export const WORDS = { id: 'words', title: 'Your own words', orders: 'shut', tool: 'pin', free: true, solve: [], body: '', after: '',
+  typed: 'Write your own words here. The machine will draw them. Then break it.', tell: 'Write below. Then pin a lamp, or touch bare stone to pin the gate that stands behind it.',
+  hints: ['Every lamp in the row is one part of the number of the letter about to be drawn. Touch another letter to stop there instead.', 'There are 2,637 gates behind the stone. Most of them, broken for good, stop the machine. Turn back and try another.',
+    'Type HAL, touch the H, and look for the one break that makes the machine write IBM.'],
+  lamps: [{ label: 'letter', reg: 4, n: 16 }], stop: { at: 'seek', nth: 0 }, letters: true };
